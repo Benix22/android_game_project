@@ -44,6 +44,7 @@ const STRINGS = {
         notEnough: 'Not enough coins',
         back: 'BACK',
         earned: 'earned',
+        retryLevel: 'RETRY LEVEL',
     },
     es: {
         play: 'JUGAR',
@@ -76,6 +77,7 @@ const STRINGS = {
         notEnough: 'Faltan monedas',
         back: 'VOLVER',
         earned: 'ganadas',
+        retryLevel: 'REPETIR NIVEL',
     },
 } as const;
 

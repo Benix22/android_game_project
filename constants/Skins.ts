@@ -76,5 +76,9 @@ export type ShopState = typeof DEFAULT_SHOP;
 export const getWheel = (id: string) => WHEEL_SKINS.find(s => s.id === id) ?? WHEEL_SKINS[0];
 export const getBackground = (id: string) => BACKGROUND_SKINS.find(s => s.id === id) ?? BACKGROUND_SKINS[0];
 
-/** Coins earned for a finished game: 1 per catch + 5 per level reached beyond the first. */
-export const coinsForGame = (score: number, level: number) => score + 5 * (level - 1);
+/** Coins earned: 1 per catch + 5 per level reached beyond the one the game started at. */
+export const coinsForGame = (startScore: number, startLevel: number, score: number, level: number) =>
+    (score - startScore) + 5 * (level - startLevel);
+
+/** Price to restart a game from the level where you lost. */
+export const RETRY_LEVEL_COST = 100;

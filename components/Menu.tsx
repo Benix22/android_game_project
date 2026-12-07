@@ -25,12 +25,15 @@ interface MenuProps {
     coins: number;
     coinsEarned: number;
     onPlay: () => void;
+    retryLevel: number | null; // level that can be retried for coins (null = not offered)
+    retryCost: number;
+    onRetryLevel: () => void;
     onShop: () => void;
     onHowTo: () => void;
 }
 
 export const Menu: React.FC<MenuProps> = ({
-    skin, isGameOver, score, best, isNewBest, coins, coinsEarned, onPlay, onShop, onHowTo,
+    skin, isGameOver, score, best, isNewBest, coins, coinsEarned, onPlay, retryLevel, retryCost, onRetryLevel, onShop, onHowTo,
 }) => {
     // Idle wheel spin
     const [rotation, setRotation] = useState(0);
@@ -92,6 +95,20 @@ export const Menu: React.FC<MenuProps> = ({
                     <Text style={styles.btnText}>{isGameOver ? t('retry') : t('play')}</Text>
                 </TouchableOpacity>
             </Animated.View>
+
+            {retryLevel !== null && (
+                <Animated.View entering={FadeInDown.delay(350)}>
+                    <TouchableOpacity
+                        style={[styles.btnRetry, coins < retryCost && styles.btnDisabled]}
+                        onPress={onRetryLevel}
+                        disabled={coins < retryCost}
+                    >
+                        <Text style={styles.btnRetryText}>{t('retryLevel')} {retryLevel}  </Text>
+                        <Coins amount={retryCost} size={16} color="#111" />
+                    </TouchableOpacity>
+                    {coins < retryCost && <Text style={styles.retryHint}>{t('notEnough')}</Text>}
+                </Animated.View>
+            )}
 
             <TouchableOpacity style={styles.btnSecondary} onPress={onShop}>
                 <Text style={styles.btnSecondaryText}>🛍  {t('shop')}</Text>
@@ -183,6 +200,31 @@ const styles = StyleSheet.create({
         fontWeight: '900',
         color: '#111',
         letterSpacing: 1,
+    },
+    btnRetry: {
+        marginTop: 14,
+        backgroundColor: UI.YELLOW,
+        paddingVertical: 13,
+        borderRadius: 30,
+        minWidth: 220,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    btnDisabled: {
+        opacity: 0.35,
+    },
+    btnRetryText: {
+        fontSize: 17,
+        fontWeight: '900',
+        color: '#111',
+        letterSpacing: 1,
+    },
+    retryHint: {
+        marginTop: 4,
+        color: 'rgba(255,255,255,0.55)',
+        fontSize: 12,
+        textAlign: 'center',
     },
     btnSecondary: {
         marginTop: 14,

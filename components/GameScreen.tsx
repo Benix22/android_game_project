@@ -14,9 +14,9 @@ import {
     UI,
 } from '../constants/GameConfig';
 import { t } from '../constants/i18n';
-import { coinsForGame, ColorKey, DEFAULT_SHOP, getBackground, getWheel, ShopState } from '../constants/Skins';
+import { coinsForGame, ColorKey, RETRY_LEVEL_COST, DEFAULT_SHOP, getBackground, getWheel, ShopState } from '../constants/Skins';
 import { useGameAudio } from '../hooks/useGameAudio';
-import { useGameLoop } from '../hooks/useGameLoop';
+import { speedAtScore, useGameLoop } from '../hooks/useGameLoop';
 import { usePersistentState } from '../hooks/usePersistentState';
 import { Background } from './Background';
 import { ColorPaddle } from './ColorPaddle';
@@ -76,6 +76,7 @@ export const GameScreen = () => {
     const [bursts, setBursts] = useState<Burst[]>([]);
     const [tutorial, setTutorial] = useState<null | 'start' | 'menu'>(null);
     const [isNewBest, setIsNewBest] = useState(false);
+    const [lastLevel, setLastLevel] = useState(1); // level where the last game ended
 
     const level = getLevel(score);
     // Level 4: wheel moves to the middle (balls from both sides); back to the bottom from level 5
@@ -88,6 +89,8 @@ export const GameScreen = () => {
     const rotationRef = useRef(0);
     const directionRef = useRef(1); // 1 = clockwise, -1 = counter-clockwise (level 6)
     const bestRef = useRef(bestScore);
+    const startScoreRef = useRef(0); // score the current game started at (level retry)
+    const startLevelRef = useRef(1);
     const levelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => { scoreRef.current = score; }, [score]);
     useEffect(() => { speedRef.current = gameSpeed; }, [gameSpeed]);
@@ -128,7 +131,7 @@ export const GameScreen = () => {
     useEffect(() => {
         if (!isPlaying) return;
         const lvl = LEVELS.find(l => l.level > 1 && l.at === score);
-        if (!lvl) return;
+        if (!lvl || score === startScoreRef.current) return; // the starting level banner is shown by beginGame
         showLevel(lvl);
         audio.playLevelUp();
         haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
@@ -184,7 +187,9 @@ export const GameScreen = () => {
         flash.value = withSequence(withTiming(0.45, { duration: 60 }), withTiming(0, { duration: 450 }));
 
         const final = scoreRef.current;
-        const earned = coinsForGame(final, getLevel(final));
+        const finalLevel = getLevel(final);
+        setLastLevel(finalLevel);
+        const earned = coinsForGame(startScoreRef.current, startLevelRef.current, final, finalLevel);
         setCoinsEarned(earned);
         if (earned > 0) setShop({ ...shop, coins: shop.coins + earned });
         if (final > bestRef.current) {
@@ -222,19 +227,28 @@ export const GameScreen = () => {
         hitHandler.current(id, color, origin);
     }, []);
 
-    const beginGame = () => {
-        startGame();
-        scoreRef.current = 0;
-        speedRef.current = 1;
+    const beginGame = (startLevel = 1) => {
+        const lvl = LEVELS[startLevel - 1];
+        startGame(lvl.at);
+        scoreRef.current = lvl.at;
+        speedRef.current = speedAtScore(lvl.at);
+        startScoreRef.current = lvl.at;
+        startLevelRef.current = lvl.level;
         isPlayingRef.current = true;
-        directionRef.current = 1;
+        directionRef.current = lvl.level >= 6 ? -1 : 1;
         rotationRef.current = 0;
         setPaddleRotation(0);
         setBursts([]);
         setIsNewBest(false);
         setCoinsEarned(0);
         setUserPaused(false);
-        showLevel(LEVELS[0]);
+        showLevel(lvl);
+    };
+
+    const retryLevel = () => {
+        if (lastLevel < 2 || shop.coins < RETRY_LEVEL_COST) return;
+        setShop({ ...shop, coins: shop.coins - RETRY_LEVEL_COST });
+        beginGame(lastLevel);
     };
 
     const handleStart = () => {
@@ -242,14 +256,14 @@ export const GameScreen = () => {
             setTutorial('start');
             return;
         }
-        beginGame();
+        beginGame(1);
     };
 
     const closeTutorial = () => {
         const fromStart = tutorial === 'start';
         setTutorialSeen(true);
         setTutorial(null);
-        if (fromStart) beginGame();
+        if (fromStart) beginGame(1);
     };
 
     return (
@@ -318,6 +332,9 @@ export const GameScreen = () => {
                     coins={shop.coins}
                     coinsEarned={coinsEarned}
                     onPlay={handleStart}
+                    retryLevel={isGameOver && lastLevel >= 2 ? lastLevel : null}
+                    retryCost={RETRY_LEVEL_COST}
+                    onRetryLevel={retryLevel}
                     onShop={() => setShowShop(true)}
                     onHowTo={() => setTutorial('menu')}
                 />
