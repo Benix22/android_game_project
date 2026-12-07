@@ -28,12 +28,15 @@ interface MenuProps {
     retryLevel: number | null; // level that can be retried for coins (null = not offered)
     retryCost: number;
     onRetryLevel: () => void;
+    adRetry: { ready: boolean } | null; // rewarded-video retry (null = not offered)
+    onWatchAd: () => void;
+    onPrivacy: (() => void) | null; // shown when GDPR privacy options are required
     onShop: () => void;
     onHowTo: () => void;
 }
 
 export const Menu: React.FC<MenuProps> = ({
-    skin, isGameOver, score, best, isNewBest, coins, coinsEarned, onPlay, retryLevel, retryCost, onRetryLevel, onShop, onHowTo,
+    skin, isGameOver, score, best, isNewBest, coins, coinsEarned, onPlay, retryLevel, retryCost, onRetryLevel, adRetry, onWatchAd, onPrivacy, onShop, onHowTo,
 }) => {
     // Idle wheel spin
     const [rotation, setRotation] = useState(0);
@@ -106,7 +109,21 @@ export const Menu: React.FC<MenuProps> = ({
                         <Text style={styles.btnRetryText}>{t('retryLevel')} {retryLevel}  </Text>
                         <Coins amount={retryCost} size={16} color="#111" />
                     </TouchableOpacity>
-                    {coins < retryCost && <Text style={styles.retryHint}>{t('notEnough')}</Text>}
+                    {coins < retryCost && !adRetry && <Text style={styles.retryHint}>{t('notEnough')}</Text>}
+                </Animated.View>
+            )}
+
+            {retryLevel !== null && adRetry && (
+                <Animated.View entering={FadeInDown.delay(450)}>
+                    <TouchableOpacity
+                        style={[styles.btnAd, !adRetry.ready && styles.btnDisabled]}
+                        onPress={onWatchAd}
+                        disabled={!adRetry.ready}
+                    >
+                        <Text style={styles.btnAdText}>
+                            {adRetry.ready ? `▶  ${t('watchAd')}` : t('adLoading')}
+                        </Text>
+                    </TouchableOpacity>
                 </Animated.View>
             )}
 
@@ -114,9 +131,16 @@ export const Menu: React.FC<MenuProps> = ({
                 <Text style={styles.btnSecondaryText}>🛍  {t('shop')}</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.linkBtn} onPress={onHowTo}>
-                <Text style={styles.link}>{t('howToPlay')}</Text>
-            </TouchableOpacity>
+            <View style={styles.links}>
+                <TouchableOpacity style={styles.linkBtn} onPress={onHowTo}>
+                    <Text style={styles.link}>{t('howToPlay')}</Text>
+                </TouchableOpacity>
+                {onPrivacy && (
+                    <TouchableOpacity style={styles.linkBtn} onPress={onPrivacy}>
+                        <Text style={styles.link}>{t('privacy')}</Text>
+                    </TouchableOpacity>
+                )}
+            </View>
         </Animated.View>
     );
 };
@@ -225,6 +249,24 @@ const styles = StyleSheet.create({
         color: 'rgba(255,255,255,0.55)',
         fontSize: 12,
         textAlign: 'center',
+    },
+    btnAd: {
+        marginTop: 10,
+        backgroundColor: '#7B61FF',
+        paddingVertical: 12,
+        borderRadius: 30,
+        minWidth: 220,
+        alignItems: 'center',
+    },
+    btnAdText: {
+        fontSize: 16,
+        fontWeight: '900',
+        color: 'white',
+        letterSpacing: 1,
+    },
+    links: {
+        flexDirection: 'row',
+        gap: 16,
     },
     btnSecondary: {
         marginTop: 14,

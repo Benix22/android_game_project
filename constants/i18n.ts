@@ -45,6 +45,9 @@ const STRINGS = {
         back: 'BACK',
         earned: 'earned',
         retryLevel: 'RETRY LEVEL',
+        watchAd: 'WATCH AD',
+        adLoading: 'Loading ad…',
+        privacy: 'Privacy',
     },
     es: {
         play: 'JUGAR',
@@ -78,6 +81,9 @@ const STRINGS = {
         back: 'VOLVER',
         earned: 'ganadas',
         retryLevel: 'REPETIR NIVEL',
+        watchAd: 'VER ANUNCIO',
+        adLoading: 'Cargando anuncio…',
+        privacy: 'Privacidad',
     },
 } as const;
 

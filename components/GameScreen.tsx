@@ -15,7 +15,9 @@ import {
 } from '../constants/GameConfig';
 import { t } from '../constants/i18n';
 import { coinsForGame, ColorKey, RETRY_LEVEL_COST, DEFAULT_SHOP, getBackground, getWheel, ShopState } from '../constants/Skins';
+import { AD_RETRIES_PER_RUN } from '../constants/Ads';
 import { useGameAudio } from '../hooks/useGameAudio';
+import { initAds, isPrivacyOptionsRequired, showPrivacyOptions, useRewardedAd } from '../services/ads';
 import { speedAtScore, useGameLoop } from '../hooks/useGameLoop';
 import { usePersistentState } from '../hooks/usePersistentState';
 import { Background } from './Background';
@@ -65,7 +67,11 @@ export const GameScreen = () => {
     const showField = isPlaying || ending;
 
     const [appActive, setAppActive] = useState(AppState.currentState === 'active');
-    const audio = useGameAudio(muted, appActive);
+    const rewarded = useRewardedAd();
+    const [privacyRequired, setPrivacyRequired] = useState(false);
+    const [adRetriesLeft, setAdRetriesLeft] = useState(AD_RETRIES_PER_RUN);
+    // Music stops while a video ad is on screen
+    const audio = useGameAudio(muted, appActive && !rewarded.showing);
 
     const [paddleRotation, setPaddleRotation] = useState(0);
     const [levelPaused, setLevelPaused] = useState(false); // while a level banner is shown
@@ -115,6 +121,11 @@ export const GameScreen = () => {
     }, []);
 
     useEffect(() => () => { if (levelTimer.current) clearTimeout(levelTimer.current); }, []);
+
+    // GDPR consent + Ads SDK start
+    useEffect(() => {
+        initAds().then(() => setPrivacyRequired(isPrivacyOptionsRequired()));
+    }, []);
 
     const showLevel = useCallback((lvl: (typeof LEVELS)[number]) => {
         if (levelTimer.current) clearTimeout(levelTimer.current);
@@ -229,6 +240,7 @@ export const GameScreen = () => {
 
     const beginGame = (startLevel = 1) => {
         const lvl = LEVELS[startLevel - 1];
+        if (startLevel === 1) setAdRetriesLeft(AD_RETRIES_PER_RUN); // fresh run
         startGame(lvl.at);
         scoreRef.current = lvl.at;
         speedRef.current = speedAtScore(lvl.at);
@@ -249,6 +261,23 @@ export const GameScreen = () => {
         if (lastLevel < 2 || shop.coins < RETRY_LEVEL_COST) return;
         setShop({ ...shop, coins: shop.coins - RETRY_LEVEL_COST });
         beginGame(lastLevel);
+    };
+
+    const canWatchAd = isGameOver && lastLevel >= 2 && adRetriesLeft > 0;
+
+    // Preload the video while the game-over menu is on screen
+    useEffect(() => {
+        // (re)load after a video is closed without reward, too
+        if (!isPlaying && !ending && canWatchAd && !rewarded.showing) rewarded.load();
+    }, [isPlaying, ending, canWatchAd, rewarded.showing]);
+
+    const watchAdRetry = () => {
+        if (!canWatchAd) return;
+        const level = lastLevel;
+        rewarded.show(() => {
+            setAdRetriesLeft(n => n - 1);
+            beginGame(level);
+        });
     };
 
     const handleStart = () => {
@@ -335,6 +364,9 @@ export const GameScreen = () => {
                     retryLevel={isGameOver && lastLevel >= 2 ? lastLevel : null}
                     retryCost={RETRY_LEVEL_COST}
                     onRetryLevel={retryLevel}
+                    adRetry={canWatchAd ? { ready: rewarded.ready } : null}
+                    onWatchAd={watchAdRetry}
+                    onPrivacy={privacyRequired ? showPrivacyOptions : null}
                     onShop={() => setShowShop(true)}
                     onHowTo={() => setTutorial('menu')}
                 />
