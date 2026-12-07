@@ -10,9 +10,10 @@ import Animated, {
 
 interface LevelBannerProps {
     text: string;
+    hint?: string;
 }
 
-export const LevelBanner: React.FC<LevelBannerProps> = ({ text }) => {
+export const LevelBanner: React.FC<LevelBannerProps> = ({ text, hint }) => {
     const scale = useSharedValue(0);
     const opacity = useSharedValue(0);
 
@@ -32,9 +33,10 @@ export const LevelBanner: React.FC<LevelBannerProps> = ({ text }) => {
     });
 
     return (
-        <View style={styles.container}>
+        <View style={styles.container} pointerEvents="none">
             <Animated.View style={[styles.banner, animatedStyle]}>
                 <Text style={styles.text}>{text}</Text>
+                {hint ? <Text style={styles.hint}>{hint}</Text> : null}
             </Animated.View>
         </View>
     );
@@ -49,10 +51,12 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(0,0,0,0.3)' // Slight dim
     },
     banner: {
-        paddingHorizontal: 40,
+        paddingHorizontal: 36,
         paddingVertical: 20,
-        backgroundColor: 'rgba(255, 255, 255, 0.9)',
+        marginHorizontal: 24,
+        backgroundColor: 'rgba(255, 255, 255, 0.92)',
         borderRadius: 20,
+        alignItems: 'center',
         shadowColor: "#000",
         shadowOffset: {
             width: 0,
@@ -68,5 +72,12 @@ const styles = StyleSheet.create({
         color: '#222',
         letterSpacing: 3,
         textAlign: 'center'
+    },
+    hint: {
+        marginTop: 8,
+        fontSize: 17,
+        fontWeight: '600',
+        color: '#444',
+        textAlign: 'center',
     }
 });

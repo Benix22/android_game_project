@@ -1,287 +1,337 @@
-import { Audio } from 'expo-av';
-import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { ALL_COLORS, BASE_COLORS, COLORS, GAME_CONFIG, LEVEL_THRESHOLDS, SCREEN_HEIGHT } from '../constants/GameConfig';
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import {
+    ALL_KEYS,
+    BASE_KEYS,
+    GAME_CONFIG,
+    getLevel,
+    LEVELS,
+    SCREEN_HEIGHT,
+    SCREEN_WIDTH,
+    UI,
+} from '../constants/GameConfig';
+import { t } from '../constants/i18n';
+import { coinsForGame, ColorKey, DEFAULT_SHOP, getBackground, getWheel, ShopState } from '../constants/Skins';
+import { useGameAudio } from '../hooks/useGameAudio';
 import { useGameLoop } from '../hooks/useGameLoop';
+import { usePersistentState } from '../hooks/usePersistentState';
+import { Background } from './Background';
 import { ColorPaddle } from './ColorPaddle';
 import { FallingBall } from './FallingBall';
+import { HIT_BURST_DURATION, HitBurst } from './HitBurst';
 import { LevelBanner } from './LevelBanner';
+import { Menu } from './Menu';
+import { Shop } from './Shop';
+import { Tutorial } from './Tutorial';
+
+type Origin = 'top' | 'bottom';
+type Ball = { id: string; color: ColorKey; speed: number; origin: Origin };
+type Burst = { id: string; x: number; y: number; color: string };
+
+// Colors as seen at the top of the wheel, in rotation order (must match ColorPaddle drawing)
+const TOP_SEQUENCE_HARD: ColorKey[] = ['R', 'Y', 'G', 'B'];
+const TOP_SEQUENCE_NORMAL: ColorKey[] = ['R', 'B', 'G'];
+
+const mod = (n: number, m: number) => ((n % m) + m) % m;
+
+const getWheelColor = (rotation: number, level: number, origin: Origin): ColorKey => {
+    if (level >= 2) {
+        // Bottom of the wheel is the segment opposite the top one
+        const index = mod(rotation, 4) + (origin === 'bottom' ? 2 : 0);
+        return TOP_SEQUENCE_HARD[index % 4];
+    }
+    return TOP_SEQUENCE_NORMAL[mod(rotation, 3)];
+};
+
+const haptic = (fn: () => Promise<void>) => { fn().catch(() => { }); };
 
 export const GameScreen = () => {
     const { isPlaying, isGameOver, score, gameSpeed, startGame, endGame, incrementScore } = useGameLoop();
-    const [paddleRotation, setPaddleRotation] = useState(0); // 0, 1, 2, ...
-    const [rotationDirection, setRotationDirection] = useState(1); // 1 for CW, -1 for CCW
-    const [isPaused, setIsPaused] = useState(false);
-    const [levelText, setLevelText] = useState<string | null>(null);
-    const [balls, setBalls] = useState<{ id: string; color: string; speed: number; origin: 'top' | 'bottom' }[]>([]);
-    const [sound, setSound] = useState<Audio.Sound>();
-    const [failSound, setFailSound] = useState<Audio.Sound>();
 
+    // Persistent settings
+    const [bestScore, setBestScore] = usePersistentState<number>('bestScore', 0);
+    const [muted, setMuted] = usePersistentState<boolean>('muted', false);
+    const [tutorialSeen, setTutorialSeen, tutorialLoaded] = usePersistentState<boolean>('tutorialSeen', false);
+    const [shopRaw, setShop] = usePersistentState<ShopState>('shop', DEFAULT_SHOP);
+    const shop: ShopState = { ...DEFAULT_SHOP, ...shopRaw };
+    const wheelSkin = getWheel(shop.wheel);
+    const bgSkin = getBackground(shop.background);
+    const [showShop, setShowShop] = useState(false);
+    const [coinsEarned, setCoinsEarned] = useState(0);
+    const [ending, setEnding] = useState(false); // short beat between failing and the game-over menu
+    const showField = isPlaying || ending;
+
+    const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+    const audio = useGameAudio(muted, appActive);
+
+    const [paddleRotation, setPaddleRotation] = useState(0);
+    const [levelPaused, setLevelPaused] = useState(false); // while a level banner is shown
+    const [userPaused, setUserPaused] = useState(false); // pause button / app sent to background
+    const paused = levelPaused || userPaused;
+    const [banner, setBanner] = useState<{ text: string; hint: string } | null>(null);
+    const [balls, setBalls] = useState<Ball[]>([]);
+    const [bursts, setBursts] = useState<Burst[]>([]);
+    const [tutorial, setTutorial] = useState<null | 'start' | 'menu'>(null);
+    const [isNewBest, setIsNewBest] = useState(false);
+
+    const level = getLevel(score);
+    // Level 4: wheel moves to the middle (balls from both sides); back to the bottom from level 5
+    const paddleY = level === 4 ? SCREEN_HEIGHT / 2 : GAME_CONFIG.PADDLE_Y_POS;
+
+    // Refs read from timers/animation callbacks so they never see stale values
+    const scoreRef = useRef(0);
+    const speedRef = useRef(1);
+    const isPlayingRef = useRef(false);
+    const rotationRef = useRef(0);
+    const directionRef = useRef(1); // 1 = clockwise, -1 = counter-clockwise (level 6)
+    const bestRef = useRef(bestScore);
+    const levelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(() => { scoreRef.current = score; }, [score]);
+    useEffect(() => { speedRef.current = gameSpeed; }, [gameSpeed]);
+    useEffect(() => { bestRef.current = bestScore; }, [bestScore]);
+
+    // Animations
+    const shake = useSharedValue(0);
+    const flash = useSharedValue(0);
+    const scoreScale = useSharedValue(1);
+    const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
+    const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
+    const scoreStyle = useAnimatedStyle(() => ({ transform: [{ scale: scoreScale.value }] }));
+
+    // Pause when the app goes to background (calls, home button...)
     useEffect(() => {
-        async function loadSound() {
-            try {
-                const { sound: dropSound } = await Audio.Sound.createAsync(
-                    require('../assets/drop.mp3')
-                );
-                setSound(dropSound);
-
-                setSound(dropSound);
-
-                const { sound: failSnd } = await Audio.Sound.createAsync(
-                    require('../assets/fail.mp3')
-                );
-                setFailSound(failSnd);
-            } catch (e) {
-                console.log("Error loading sound", e);
-            }
-        }
-        loadSound();
-        return () => {
-            sound?.unloadAsync();
-            failSound?.unloadAsync();
-        };
+        const sub = AppState.addEventListener('change', state => {
+            const active = state === 'active';
+            setAppActive(active);
+            if (!active && isPlayingRef.current) setUserPaused(true);
+        });
+        return () => sub.remove();
     }, []);
 
-    const isHardMode = score >= LEVEL_THRESHOLDS.LEVEL_2;
-    const isLevel4 = score >= (LEVEL_THRESHOLDS.LEVEL_4 || 70);
-    const isLevel5 = score >= (LEVEL_THRESHOLDS.LEVEL_5 || 100);
-    const isLevel6 = score >= (LEVEL_THRESHOLDS.LEVEL_6 || 120);
+    useEffect(() => () => { if (levelTimer.current) clearTimeout(levelTimer.current); }, []);
 
-    // Paddle Position: Level 4 moves to center, but Level 5 returns to bottom
-    const paddleY = (isLevel4 && !isLevel5) ? SCREEN_HEIGHT / 2 : GAME_CONFIG.PADDLE_Y_POS;
+    const showLevel = useCallback((lvl: (typeof LEVELS)[number]) => {
+        if (levelTimer.current) clearTimeout(levelTimer.current);
+        setLevelPaused(true);
+        setBalls([]);
+        setBanner({ text: `${t('level')} ${lvl.level}`, hint: t(lvl.hint) });
+        levelTimer.current = setTimeout(() => {
+            setLevelPaused(false);
+            setBanner(null);
+        }, GAME_CONFIG.LEVEL_BANNER_MS);
+    }, []);
 
-    // Track score/mode in ref for interval closure
-    const scoreRef = useRef(score);
-    useEffect(() => { scoreRef.current = score; }, [score]);
-
-    // Pause on Level Up (Switch to 4 colors at 20 points)
+    // Level up
     useEffect(() => {
-        if (score === LEVEL_THRESHOLDS.LEVEL_2) {
-            setIsPaused(true);
-            setBalls([]); // Clear balls for clean slate
-            setLevelText("LEVEL 2");
-            const timer = setTimeout(() => {
-                setIsPaused(false);
-                setLevelText(null);
-            }, 2000);
-            return () => clearTimeout(timer);
-        }
-        if (score === LEVEL_THRESHOLDS.LEVEL_3) {
-            setIsPaused(true);
-            setBalls([]); // Clear balls for clean slate
-            setLevelText("LEVEL 3");
-            const timer = setTimeout(() => {
-                setIsPaused(false);
-                setLevelText(null);
-            }, 2000);
-            return () => clearTimeout(timer);
-        }
-        if (score === LEVEL_THRESHOLDS.LEVEL_4) {
-            setIsPaused(true);
-            setBalls([]);
-            setLevelText("LEVEL 4");
-            const timer = setTimeout(() => {
-                setIsPaused(false);
-                setLevelText(null);
-            }, 2000);
-            return () => clearTimeout(timer);
-        }
-        if (score === LEVEL_THRESHOLDS.LEVEL_5) {
-            setIsPaused(true);
-            setBalls([]);
-            setLevelText("LEVEL 5"); // Ghost Mode
-            const timer = setTimeout(() => {
-                setIsPaused(false);
-                setLevelText(null);
-            }, 2000);
-            return () => clearTimeout(timer);
-        }
-        if (score === LEVEL_THRESHOLDS.LEVEL_6) {
-            setIsPaused(true);
-            setIsPaused(true);
-            setBalls([]);
-            setLevelText("LEVEL 6");
-            setRotationDirection(-1); // Start inverted for Level 6
-            const timer = setTimeout(() => {
-                setIsPaused(false);
-                setLevelText(null);
-            }, 2000);
-            return () => clearTimeout(timer);
-        }
-    }, [score]);
+        if (!isPlaying) return;
+        const lvl = LEVELS.find(l => l.level > 1 && l.at === score);
+        if (!lvl) return;
+        showLevel(lvl);
+        audio.playLevelUp();
+        haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
+        if (lvl.level === 6) directionRef.current = -1; // Level 6 starts inverted
+    }, [score, isPlaying]);
 
-    // Handle Rotation Tap
+    // Spawning: a self-scheduling timer so scoring doesn't reset the spawn rhythm
+    useEffect(() => {
+        if (!isPlaying || paused) return;
+        let timer: ReturnType<typeof setTimeout>;
+        const spawn = () => {
+            const lvl = getLevel(scoreRef.current);
+            const pool = lvl >= 2 ? ALL_KEYS : BASE_KEYS;
+            const color = pool[Math.floor(Math.random() * pool.length)];
+            const origin: Origin = lvl === 4 && Math.random() > 0.5 ? 'bottom' : 'top';
+            setBalls(prev => [...prev, { id: `${Date.now()}-${Math.random()}`, color, speed: speedRef.current, origin }]);
+            timer = setTimeout(spawn, GAME_CONFIG.SPAWN_INTERVAL / Math.sqrt(speedRef.current));
+        };
+        timer = setTimeout(spawn, 400);
+        return () => clearTimeout(timer);
+    }, [isPlaying, paused]);
+
     const handleTap = () => {
-        if (!isPlaying || isPaused) return;
-
-        // Level 6: Dynamic Rotation
-        // Use the state 'rotationDirection' which defaults to 1 and flips on score in Level 6
-        setPaddleRotation(prev => prev + rotationDirection);
+        if (!isPlayingRef.current || paused) return;
+        rotationRef.current += directionRef.current;
+        setPaddleRotation(rotationRef.current);
     };
 
-    // Determine active color at top based on rotation
-    const getActiveColor = (rot: number) => {
-        const isHard = scoreRef.current >= LEVEL_THRESHOLDS.LEVEL_2;
+    const addBurst = (origin: Origin, key: ColorKey) => {
+        const y = origin === 'top' ? paddleY - GAME_CONFIG.PADDLE_SIZE / 2 : paddleY + GAME_CONFIG.PADDLE_SIZE / 2;
+        const burst = { id: `${Date.now()}-${Math.random()}`, x: SCREEN_WIDTH / 2, y, color: wheelSkin.palette[key] };
+        setBursts(prev => [...prev, burst]);
+        setTimeout(() => setBursts(prev => prev.filter(b => b.id !== burst.id)), HIT_BURST_DURATION + 50);
+    };
 
-        if (isHard) {
-            // Hard Mode (4 Segments): Red, Blue, Green, Yellow (CW on Paddle)
-            // Top Color Sequence (as paddle rotates CW): Red -> Yellow -> Green -> Blue
-            // Safe Mod for negative numbers (Mirror Mode)
-            const index = ((rot % 4) + 4) % 4;
-            if (index === 0) return COLORS.RED;
-            if (index === 1) return COLORS.YELLOW;
-            if (index === 2) return COLORS.GREEN;
-            return COLORS.BLUE;
-        } else {
-            // Normal Mode (3 Segments): Red, Blue, Green (CW on Paddle)
-            // Top Color Sequence: Red -> Blue -> Green
-            const index = ((rot % 3) + 3) % 3;
-            if (index === 0) return COLORS.RED;
-            if (index === 1) return COLORS.BLUE;
-            return COLORS.GREEN;
+    const gameOver = () => {
+        isPlayingRef.current = false;
+        if (levelTimer.current) clearTimeout(levelTimer.current);
+        setLevelPaused(false);
+        setBanner(null);
+        setBalls([]);
+        endGame();
+        setEnding(true);
+        setTimeout(() => setEnding(false), 700);
+
+        audio.playFail();
+        haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error));
+        shake.value = withSequence(
+            withTiming(-14, { duration: 40 }), withTiming(14, { duration: 40 }),
+            withTiming(-10, { duration: 40 }), withTiming(10, { duration: 40 }),
+            withTiming(0, { duration: 40 }),
+        );
+        flash.value = withSequence(withTiming(0.45, { duration: 60 }), withTiming(0, { duration: 450 }));
+
+        const final = scoreRef.current;
+        const earned = coinsForGame(final, getLevel(final));
+        setCoinsEarned(earned);
+        if (earned > 0) setShop({ ...shop, coins: shop.coins + earned });
+        if (final > bestRef.current) {
+            bestRef.current = final;
+            setBestScore(final);
+            setIsNewBest(true);
         }
     };
 
-    // Spawning Logic
-    useEffect(() => {
-        if (!isPlaying || isPaused) {
-            if (!isPaused) setBalls([]); // Only clear balls if NOT paused (i.e. game over/stopped)
+    // Called from ball animations; always runs the latest handler (no stale closures)
+    const hitHandler = useRef<(id: string, color: ColorKey, origin: Origin) => void>(() => { });
+    hitHandler.current = (id, color, origin) => {
+        setBalls(prev => prev.filter(b => b.id !== id));
+        if (!isPlayingRef.current) return;
+
+        const levelBefore = getLevel(scoreRef.current);
+        const wheelColor = getWheelColor(rotationRef.current, levelBefore, origin);
+
+        if (wheelColor !== color) {
+            gameOver();
             return;
         }
 
-        const intervalMs = GAME_CONFIG.SPAWN_INTERVAL / Math.sqrt(gameSpeed); // Spawn faster as speed increases
+        scoreRef.current += 1;
+        incrementScore();
+        audio.playHit();
+        haptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
+        addBurst(origin, color);
+        scoreScale.value = withSequence(withTiming(1.3, { duration: 80 }), withTiming(1, { duration: 160 }));
 
-        const spawner = setInterval(() => {
-            const isHard = scoreRef.current >= LEVEL_THRESHOLDS.LEVEL_2;
-            const thresholdL4 = LEVEL_THRESHOLDS.LEVEL_4 || 70;
+        // Level 6: spin direction flips after every catch
+        if (levelBefore >= 6) directionRef.current *= -1;
+    };
+    const onBallHit = useCallback((id: string, color: ColorKey, origin: Origin) => {
+        hitHandler.current(id, color, origin);
+    }, []);
 
-            // STRICT check for Level 4
-            let isL4 = scoreRef.current >= thresholdL4;
-
-            if (isL4 && scoreRef.current < thresholdL4) {
-                console.error("LOGIC ERROR: isL4 true but score low!", scoreRef.current);
-                isL4 = false;
-            }
-
-            const currentPool = isHard ? ALL_COLORS : BASE_COLORS;
-            const randomColor = currentPool[Math.floor(Math.random() * currentPool.length)];
-
-            // Level 4: 50% chance of top or bottom, BUT Level 5 reverts to top
-            const useL4Spawner = isL4 && !isLevel5;
-            const origin: 'top' | 'bottom' = useL4Spawner ? (Math.random() > 0.5 ? 'bottom' : 'top') : 'top';
-
-            const newBall = {
-                id: Date.now().toString() + Math.random(),
-                color: randomColor,
-                speed: gameSpeed,
-                origin,
-            };
-            setBalls(prev => [...prev, newBall]);
-        }, intervalMs);
-
-        return () => clearInterval(spawner);
-    }, [isPlaying, gameSpeed, isPaused]);
-
-    // Ref strategy for rotation to keep callback stable-ish
-    const rotationRef = useRef(paddleRotation);
-    useEffect(() => { rotationRef.current = paddleRotation; }, [paddleRotation]);
-
-    const onBallHit = (id: string, color: string, origin: 'top' | 'bottom') => {
-        if (!isPlaying) return;
-
-        // Active color depends on origin
-        let activeColor = '';
-        if (origin === 'top') {
-            activeColor = getActiveColor(rotationRef.current);
-        } else {
-            // Bottom Ball logic
-            const rot = rotationRef.current;
-            const topIndex = ((rot % 4) + 4) % 4;
-            const bottomIndex = (topIndex + 2) % 4;
-
-            if (bottomIndex === 0) activeColor = COLORS.RED;
-            else if (bottomIndex === 1) activeColor = COLORS.YELLOW;
-            else if (bottomIndex === 2) activeColor = COLORS.GREEN;
-            else activeColor = COLORS.BLUE;
-        }
-
-        if (activeColor === color) {
-            incrementScore();
-            // Play Sound
-            if (sound) {
-                sound.replayAsync().catch(e => console.log("Sound error", e));
-            }
-
-            // Level 6: Dynamic Rotation Switch
-            if (score >= (LEVEL_THRESHOLDS.LEVEL_6 || 120)) {
-                setRotationDirection(prev => prev * -1);
-            }
-        } else {
-            console.log("!!! GAME OVER !!!");
-            if (failSound) {
-                failSound.replayAsync().catch(e => console.log("Fail sound error", e));
-            }
-            endGame();
-        }
-
-        setBalls(prev => prev.filter(b => b.id !== id));
+    const beginGame = () => {
+        startGame();
+        scoreRef.current = 0;
+        speedRef.current = 1;
+        isPlayingRef.current = true;
+        directionRef.current = 1;
+        rotationRef.current = 0;
+        setPaddleRotation(0);
+        setBursts([]);
+        setIsNewBest(false);
+        setCoinsEarned(0);
+        setUserPaused(false);
+        showLevel(LEVELS[0]);
     };
 
-    const handleStartGame = () => {
-        startGame();
-        setIsPaused(true);
-        setRotationDirection(1); // Reset direction
-        setLevelText("LEVEL 1");
-        setTimeout(() => {
-            setIsPaused(false);
-            setLevelText(null);
-        }, 2000); // 2 seconds for Level 1 banner
+    const handleStart = () => {
+        if (tutorialLoaded && !tutorialSeen) {
+            setTutorial('start');
+            return;
+        }
+        beginGame();
+    };
+
+    const closeTutorial = () => {
+        const fromStart = tutorial === 'start';
+        setTutorialSeen(true);
+        setTutorial(null);
+        if (fromStart) beginGame();
     };
 
     return (
-        <TouchableOpacity activeOpacity={1} style={styles.container} onPress={handleTap}>
-            {/* Score */}
-            <View style={styles.scoreContainer}>
-                <Text style={styles.score}>{score}</Text>
-            </View>
+        <Pressable style={[styles.container, { backgroundColor: bgSkin.colors[1] }]} onPressIn={handleTap}>
+            <Background skin={bgSkin} />
 
-            {/* Paddle Area */}
-            <View style={[styles.paddleContainer, { top: paddleY - GAME_CONFIG.PADDLE_SIZE / 2 }]}>
-                <ColorPaddle rotation={paddleRotation} mode={isHardMode ? 'hard' : 'normal'} />
-            </View>
-
-            {/* Balls */}
-            {balls.map(ball => (
-                <FallingBall
-                    key={ball.id}
-                    id={ball.id}
-                    color={ball.color}
-                    speed={ball.speed}
-                    origin={ball.origin}
-                    onHit={onBallHit}
-                    gameHeight={SCREEN_HEIGHT}
-                    paused={isPaused}
-                    isLevel3={score >= LEVEL_THRESHOLDS.LEVEL_3 && score < (LEVEL_THRESHOLDS.LEVEL_4 || 70)}
-                    paddleY={paddleY}
-                    isGhost={isLevel5 && !isLevel6}
-                />
-            ))}
-
-            {levelText && <LevelBanner text={levelText} />}
-
-            {/* Game Over / Start UI */}
-            {!isPlaying && (
-                <View style={styles.overlay}>
-                    <Text style={styles.title}>COLOR SWITCHER</Text>
-                    {isGameOver && <Text style={styles.gameOver}>GAME OVER</Text>}
-                    {isGameOver && <Text style={styles.finalScore}>Score: {score}</Text>}
-
-                    <TouchableOpacity style={styles.btn} onPress={handleStartGame}>
-                        <Text style={styles.btnText}>{isGameOver ? "RETRY" : "START"}</Text>
-                    </TouchableOpacity>
+            <Animated.View style={[styles.playfield, shakeStyle]}>
+                {showField && (
+                <View style={styles.scoreContainer}>
+                    <Animated.Text style={[styles.score, scoreStyle]}>{score}</Animated.Text>
                 </View>
+                )}
+                {showField && (
+                <View style={[styles.paddleContainer, { top: paddleY - GAME_CONFIG.PADDLE_SIZE / 2 }]}>
+                    <ColorPaddle rotation={paddleRotation} mode={level >= 2 ? 'hard' : 'normal'} skin={wheelSkin} />
+                </View>
+                )}
+
+                {balls.map(ball => (
+                    <FallingBall
+                        key={ball.id}
+                        id={ball.id}
+                        color={ball.color}
+                        skin={wheelSkin}
+                        speed={ball.speed}
+                        origin={ball.origin}
+                        onHit={onBallHit}
+                        gameHeight={SCREEN_HEIGHT}
+                        paused={paused}
+                        isLevel3={level === 3}
+                        paddleY={paddleY}
+                        isGhost={level === 5}
+                    />
+                ))}
+
+                {bursts.map(b => <HitBurst key={b.id} x={b.x} y={b.y} color={b.color} />)}
+            </Animated.View>
+
+            <Animated.View pointerEvents="none" style={[styles.flash, flashStyle]} />
+
+            {banner && !userPaused && <LevelBanner text={banner.text} hint={banner.hint} />}
+
+            {/* Pause button */}
+            {isPlaying && !userPaused && (
+                <TouchableOpacity style={[styles.iconBtn, styles.leftBtn]} onPress={() => setUserPaused(true)} hitSlop={12}>
+                    <Ionicons name="pause" size={26} color="rgba(255,255,255,0.7)" />
+                </TouchableOpacity>
             )}
-        </TouchableOpacity>
+
+            {/* Pause overlay */}
+            {isPlaying && userPaused && (
+                <Pressable style={styles.overlay} onPress={() => setUserPaused(false)}>
+                    <Text style={styles.title}>{t('paused')}</Text>
+                    <Text style={styles.subtle}>{t('tapToResume')}</Text>
+                </Pressable>
+            )}
+
+            {/* Start / Game Over */}
+            {!isPlaying && !ending && (
+                <Menu
+                    skin={wheelSkin}
+                    isGameOver={isGameOver}
+                    score={score}
+                    best={bestScore}
+                    isNewBest={isNewBest}
+                    coins={shop.coins}
+                    coinsEarned={coinsEarned}
+                    onPlay={handleStart}
+                    onShop={() => setShowShop(true)}
+                    onHowTo={() => setTutorial('menu')}
+                />
+            )}
+
+            {showShop && <Shop shop={shop} onChange={setShop} onClose={() => setShowShop(false)} />}
+
+            {tutorial && <Tutorial onDone={closeTutorial} skin={wheelSkin} startsGame={tutorial === 'start'} />}
+
+            {/* Mute toggle, always available */}
+            <TouchableOpacity style={[styles.iconBtn, styles.rightBtn]} onPress={() => setMuted(!muted)} hitSlop={12}>
+                <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={26} color="rgba(255,255,255,0.7)" />
+            </TouchableOpacity>
+        </Pressable>
     );
 };
 
@@ -289,6 +339,9 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: '#222',
+    },
+    playfield: {
+        ...StyleSheet.absoluteFillObject,
         alignItems: 'center',
     },
     scoreContainer: {
@@ -302,10 +355,14 @@ const styles = StyleSheet.create({
     },
     paddleContainer: {
         position: 'absolute',
-        // 'top' set dynamically
         justifyContent: 'center',
         alignItems: 'center',
         zIndex: 10,
+    },
+    flash: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: UI.RED,
+        zIndex: 18,
     },
     overlay: {
         ...StyleSheet.absoluteFillObject,
@@ -319,29 +376,22 @@ const styles = StyleSheet.create({
         fontWeight: '900',
         color: 'white',
         marginBottom: 20,
-        letterSpacing: 2
+        letterSpacing: 2,
+        textAlign: 'center',
     },
-    gameOver: {
-        fontSize: 30,
-        fontWeight: 'bold',
-        color: '#FF5E5E',
-        marginBottom: 10,
+    subtle: {
+        fontSize: 18,
+        color: 'rgba(255,255,255,0.7)',
     },
-    finalScore: {
-        fontSize: 20,
-        color: 'white',
-        marginBottom: 40,
+    iconBtn: {
+        position: 'absolute',
+        top: 50,
+        width: 44,
+        height: 44,
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 70,
     },
-    btn: {
-        backgroundColor: 'white',
-        paddingHorizontal: 40,
-        paddingVertical: 15,
-        borderRadius: 30,
-    },
-    btnText: {
-        fontSize: 20,
-        fontWeight: 'bold',
-        color: 'black',
-        letterSpacing: 1
-    }
+    leftBtn: { left: 16 },
+    rightBtn: { right: 16 },
 });

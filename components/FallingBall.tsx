@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import Animated, {
     Easing,
     cancelAnimation,
@@ -9,14 +9,16 @@ import Animated, {
     useSharedValue,
     withTiming
 } from 'react-native-reanimated';
-import { ALL_COLORS, GAME_CONFIG } from '../constants/GameConfig';
+import { ALL_KEYS, GAME_CONFIG } from '../constants/GameConfig';
+import { ColorKey, SYMBOLS, WheelSkin } from '../constants/Skins';
 
 interface FallingBallProps {
     id: string;
-    color: string;
+    color: ColorKey;
+    skin: WheelSkin;
     speed: number;
     origin?: 'top' | 'bottom'; // New prop
-    onHit: (id: string, color: string, origin: 'top' | 'bottom') => void;
+    onHit: (id: string, color: ColorKey, origin: 'top' | 'bottom') => void;
     gameHeight: number;
     paused?: boolean;
     isLevel3?: boolean;
@@ -24,13 +26,13 @@ interface FallingBallProps {
     isGhost?: boolean;
 }
 
-export const FallingBall: React.FC<FallingBallProps> = ({ id, color, speed, origin = 'top', onHit, gameHeight, paused, isLevel3, paddleY, isGhost }) => {
+export const FallingBall: React.FC<FallingBallProps> = ({ id, color, skin, speed, origin = 'top', onHit, gameHeight, paused, isLevel3, paddleY, isGhost }) => {
     // Initial position depends on origin
     const startPos = origin === 'top' ? -GAME_CONFIG.BALL_SIZE : gameHeight;
     const translateY = useSharedValue(startPos);
 
     // Level 3 Logic
-    const [currentBallColor, setCurrentBallColor] = React.useState(color);
+    const [currentBallColor, setCurrentBallColor] = React.useState<ColorKey>(color);
     const hasSwitchedColor = useSharedValue(false);
 
     // Level 5 Logic (Ghost Effect)
@@ -88,7 +90,7 @@ export const FallingBall: React.FC<FallingBallProps> = ({ id, color, speed, orig
     );
 
     function handleColorSwitch() {
-        const pool = ALL_COLORS;
+        const pool = ALL_KEYS;
         let newColor = pool[Math.floor(Math.random() * pool.length)];
         // Ensure strictly different
         while (newColor === currentBallColor) {
@@ -113,8 +115,6 @@ export const FallingBall: React.FC<FallingBallProps> = ({ id, color, speed, orig
             targetDistance = paddleY + (GAME_CONFIG.PADDLE_SIZE / 2);
         }
 
-        const baseDuration = 3000;
-        const totalDuration = baseDuration / speed;
 
         const currentPos = translateY.value;
         const remainingDistance = Math.abs(targetDistance - currentPos); // Distance is absolute
@@ -147,15 +147,18 @@ export const FallingBall: React.FC<FallingBallProps> = ({ id, color, speed, orig
         };
     });
 
+    const fill = skin.palette[currentBallColor];
     return (
         <Animated.View
             style={[
                 styles.ball,
-                { backgroundColor: currentBallColor, width: GAME_CONFIG.BALL_SIZE, height: GAME_CONFIG.BALL_SIZE, borderRadius: GAME_CONFIG.BALL_SIZE / 2 },
+                { backgroundColor: fill, shadowColor: fill },
                 animatedStyle,
                 opacityStyle // Apply ghost effect
             ]}
-        />
+        >
+            {skin.symbols && <Text style={styles.symbol}>{SYMBOLS[currentBallColor]}</Text>}
+        </Animated.View>
     );
 };
 
@@ -163,9 +166,23 @@ const styles = StyleSheet.create({
     ball: {
         position: 'absolute',
         top: 0,
-        // centered horizontally handled by parent or here if we pass width
-        // Assuming parent centers it:
         left: '50%',
         marginLeft: -GAME_CONFIG.BALL_SIZE / 2,
+        width: GAME_CONFIG.BALL_SIZE,
+        height: GAME_CONFIG.BALL_SIZE,
+        borderRadius: GAME_CONFIG.BALL_SIZE / 2,
+        borderWidth: 2,
+        borderColor: 'rgba(255,255,255,0.35)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        shadowOpacity: 0.8,
+        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 0 },
+    },
+    symbol: {
+        color: 'white',
+        fontSize: 10,
+        lineHeight: 12,
+        fontWeight: 'bold',
     },
 });

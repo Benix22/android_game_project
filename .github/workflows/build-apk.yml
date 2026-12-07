@@ -1,0 +1,72 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, build-apk]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          # Default is to only write the cache from the default branch; also cache from feature branches
+          cache-read-only: false
+
+      - name: Install dependencies
+        run: |
+          set -o pipefail
+          npm ci 2>&1 | tee step.log && echo "::notice title=timing::npm ci ${SECONDS}s" || { echo "::error title=npm ci::$(tail -c 4000 step.log | sed ':a;N;$!ba;s/\n/%0A/g')"; exit 1; }
+
+      - name: Generate native Android project
+        run: |
+          set -o pipefail
+          npx expo prebuild --platform android --no-install 2>&1 | tee step.log && echo "::notice title=timing::prebuild ${SECONDS}s" || { echo "::error title=prebuild::$(tail -c 4000 step.log | sed ':a;N;$!ba;s/\n/%0A/g')"; exit 1; }
+        env:
+          CI: 1
+          EXPO_NO_TELEMETRY: 1
+
+      - name: Build release APK
+        working-directory: android
+        run: |
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon --build-cache -PreactNativeArchitectures=arm64-v8a 2>&1 | tee step.log && echo "::notice title=timing::gradle ${SECONDS}s" || { echo "::error title=gradle::$(grep -E 'FAILURE|What went wrong|error:|Error' -A8 step.log | tail -c 4000 | sed ':a;N;$!ba;s/\n/%0A/g')"; exit 1; }
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk android_game_project.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android_game_project-apk
+          path: android_game_project.apk
+
+      - name: Publish to "apk-latest" release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete apk-latest --cleanup-tag -y || true
+          gh release create apk-latest android_game_project.apk \
+            --target "$GITHUB_SHA" \
+            --title "APK (última compilación)" \
+            --notes "Compilada automáticamente desde ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Descarga android_game_project.apk e instálala en el móvil (permite instalar apps de origen desconocido)."
