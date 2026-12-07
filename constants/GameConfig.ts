@@ -6,7 +6,8 @@ export const SCREEN_WIDTH = width;
 export const SCREEN_HEIGHT = height;
 
 // Configuration Flags
-const DEBUG_ENABLED = true;
+// Test thresholds only in development (expo start); release builds use the real ones
+const DEBUG_ENABLED = __DEV__;
 export const IS_DEBUG_MODE = DEBUG_ENABLED;
 
 // Level Thresholds
