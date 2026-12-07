@@ -4,36 +4,40 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import {
-    ALL_COLORS,
-    APP_NAME,
-    BASE_COLORS,
-    COLORS,
+    ALL_KEYS,
+    BASE_KEYS,
     GAME_CONFIG,
     getLevel,
     LEVELS,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
+    UI,
 } from '../constants/GameConfig';
+import { t } from '../constants/i18n';
+import { coinsForGame, ColorKey, DEFAULT_SHOP, getBackground, getWheel, ShopState } from '../constants/Skins';
 import { useGameAudio } from '../hooks/useGameAudio';
 import { useGameLoop } from '../hooks/useGameLoop';
 import { usePersistentState } from '../hooks/usePersistentState';
+import { Background } from './Background';
 import { ColorPaddle } from './ColorPaddle';
 import { FallingBall } from './FallingBall';
 import { HIT_BURST_DURATION, HitBurst } from './HitBurst';
 import { LevelBanner } from './LevelBanner';
+import { Menu } from './Menu';
+import { Shop } from './Shop';
 import { Tutorial } from './Tutorial';
 
 type Origin = 'top' | 'bottom';
-type Ball = { id: string; color: string; speed: number; origin: Origin };
+type Ball = { id: string; color: ColorKey; speed: number; origin: Origin };
 type Burst = { id: string; x: number; y: number; color: string };
 
 // Colors as seen at the top of the wheel, in rotation order (must match ColorPaddle drawing)
-const TOP_SEQUENCE_HARD = [COLORS.RED, COLORS.YELLOW, COLORS.GREEN, COLORS.BLUE];
-const TOP_SEQUENCE_NORMAL = [COLORS.RED, COLORS.BLUE, COLORS.GREEN];
+const TOP_SEQUENCE_HARD: ColorKey[] = ['R', 'Y', 'G', 'B'];
+const TOP_SEQUENCE_NORMAL: ColorKey[] = ['R', 'B', 'G'];
 
 const mod = (n: number, m: number) => ((n % m) + m) % m;
 
-const getWheelColor = (rotation: number, level: number, origin: Origin) => {
+const getWheelColor = (rotation: number, level: number, origin: Origin): ColorKey => {
     if (level >= 2) {
         // Bottom of the wheel is the segment opposite the top one
         const index = mod(rotation, 4) + (origin === 'bottom' ? 2 : 0);
@@ -51,6 +55,14 @@ export const GameScreen = () => {
     const [bestScore, setBestScore] = usePersistentState<number>('bestScore', 0);
     const [muted, setMuted] = usePersistentState<boolean>('muted', false);
     const [tutorialSeen, setTutorialSeen, tutorialLoaded] = usePersistentState<boolean>('tutorialSeen', false);
+    const [shopRaw, setShop] = usePersistentState<ShopState>('shop', DEFAULT_SHOP);
+    const shop: ShopState = { ...DEFAULT_SHOP, ...shopRaw };
+    const wheelSkin = getWheel(shop.wheel);
+    const bgSkin = getBackground(shop.background);
+    const [showShop, setShowShop] = useState(false);
+    const [coinsEarned, setCoinsEarned] = useState(0);
+    const [ending, setEnding] = useState(false); // short beat between failing and the game-over menu
+    const showField = isPlaying || ending;
 
     const [appActive, setAppActive] = useState(AppState.currentState === 'active');
     const audio = useGameAudio(muted, appActive);
@@ -105,7 +117,7 @@ export const GameScreen = () => {
         if (levelTimer.current) clearTimeout(levelTimer.current);
         setLevelPaused(true);
         setBalls([]);
-        setBanner({ text: `LEVEL ${lvl.level}`, hint: lvl.hint });
+        setBanner({ text: `${t('level')} ${lvl.level}`, hint: t(lvl.hint) });
         levelTimer.current = setTimeout(() => {
             setLevelPaused(false);
             setBanner(null);
@@ -129,7 +141,7 @@ export const GameScreen = () => {
         let timer: ReturnType<typeof setTimeout>;
         const spawn = () => {
             const lvl = getLevel(scoreRef.current);
-            const pool = lvl >= 2 ? ALL_COLORS : BASE_COLORS;
+            const pool = lvl >= 2 ? ALL_KEYS : BASE_KEYS;
             const color = pool[Math.floor(Math.random() * pool.length)];
             const origin: Origin = lvl === 4 && Math.random() > 0.5 ? 'bottom' : 'top';
             setBalls(prev => [...prev, { id: `${Date.now()}-${Math.random()}`, color, speed: speedRef.current, origin }]);
@@ -145,9 +157,9 @@ export const GameScreen = () => {
         setPaddleRotation(rotationRef.current);
     };
 
-    const addBurst = (origin: Origin, color: string) => {
+    const addBurst = (origin: Origin, key: ColorKey) => {
         const y = origin === 'top' ? paddleY - GAME_CONFIG.PADDLE_SIZE / 2 : paddleY + GAME_CONFIG.PADDLE_SIZE / 2;
-        const burst = { id: `${Date.now()}-${Math.random()}`, x: SCREEN_WIDTH / 2, y, color };
+        const burst = { id: `${Date.now()}-${Math.random()}`, x: SCREEN_WIDTH / 2, y, color: wheelSkin.palette[key] };
         setBursts(prev => [...prev, burst]);
         setTimeout(() => setBursts(prev => prev.filter(b => b.id !== burst.id)), HIT_BURST_DURATION + 50);
     };
@@ -159,6 +171,8 @@ export const GameScreen = () => {
         setBanner(null);
         setBalls([]);
         endGame();
+        setEnding(true);
+        setTimeout(() => setEnding(false), 700);
 
         audio.playFail();
         haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error));
@@ -170,6 +184,9 @@ export const GameScreen = () => {
         flash.value = withSequence(withTiming(0.45, { duration: 60 }), withTiming(0, { duration: 450 }));
 
         const final = scoreRef.current;
+        const earned = coinsForGame(final, getLevel(final));
+        setCoinsEarned(earned);
+        if (earned > 0) setShop({ ...shop, coins: shop.coins + earned });
         if (final > bestRef.current) {
             bestRef.current = final;
             setBestScore(final);
@@ -178,7 +195,7 @@ export const GameScreen = () => {
     };
 
     // Called from ball animations; always runs the latest handler (no stale closures)
-    const hitHandler = useRef<(id: string, color: string, origin: Origin) => void>(() => { });
+    const hitHandler = useRef<(id: string, color: ColorKey, origin: Origin) => void>(() => { });
     hitHandler.current = (id, color, origin) => {
         setBalls(prev => prev.filter(b => b.id !== id));
         if (!isPlayingRef.current) return;
@@ -201,7 +218,7 @@ export const GameScreen = () => {
         // Level 6: spin direction flips after every catch
         if (levelBefore >= 6) directionRef.current *= -1;
     };
-    const onBallHit = useCallback((id: string, color: string, origin: Origin) => {
+    const onBallHit = useCallback((id: string, color: ColorKey, origin: Origin) => {
         hitHandler.current(id, color, origin);
     }, []);
 
@@ -215,6 +232,7 @@ export const GameScreen = () => {
         setPaddleRotation(0);
         setBursts([]);
         setIsNewBest(false);
+        setCoinsEarned(0);
         setUserPaused(false);
         showLevel(LEVELS[0]);
     };
@@ -235,21 +253,27 @@ export const GameScreen = () => {
     };
 
     return (
-        <Pressable style={styles.container} onPressIn={handleTap}>
+        <Pressable style={[styles.container, { backgroundColor: bgSkin.colors[1] }]} onPressIn={handleTap}>
+            <Background skin={bgSkin} />
+
             <Animated.View style={[styles.playfield, shakeStyle]}>
+                {showField && (
                 <View style={styles.scoreContainer}>
                     <Animated.Text style={[styles.score, scoreStyle]}>{score}</Animated.Text>
                 </View>
-
+                )}
+                {showField && (
                 <View style={[styles.paddleContainer, { top: paddleY - GAME_CONFIG.PADDLE_SIZE / 2 }]}>
-                    <ColorPaddle rotation={paddleRotation} mode={level >= 2 ? 'hard' : 'normal'} />
+                    <ColorPaddle rotation={paddleRotation} mode={level >= 2 ? 'hard' : 'normal'} skin={wheelSkin} />
                 </View>
+                )}
 
                 {balls.map(ball => (
                     <FallingBall
                         key={ball.id}
                         id={ball.id}
                         color={ball.color}
+                        skin={wheelSkin}
                         speed={ball.speed}
                         origin={ball.origin}
                         onHit={onBallHit}
@@ -278,31 +302,30 @@ export const GameScreen = () => {
             {/* Pause overlay */}
             {isPlaying && userPaused && (
                 <Pressable style={styles.overlay} onPress={() => setUserPaused(false)}>
-                    <Text style={styles.title}>PAUSED</Text>
-                    <Text style={styles.subtle}>Tap to resume</Text>
+                    <Text style={styles.title}>{t('paused')}</Text>
+                    <Text style={styles.subtle}>{t('tapToResume')}</Text>
                 </Pressable>
             )}
 
             {/* Start / Game Over */}
-            {!isPlaying && (
-                <View style={styles.overlay}>
-                    <Text style={styles.title}>{APP_NAME}</Text>
-                    {isGameOver && <Text style={styles.gameOver}>GAME OVER</Text>}
-                    {isGameOver && <Text style={styles.finalScore}>Score: {score}</Text>}
-                    {isNewBest && <Text style={styles.newBest}>★ NEW BEST! ★</Text>}
-                    {!isNewBest && bestScore > 0 && <Text style={styles.best}>BEST {bestScore}</Text>}
-
-                    <TouchableOpacity style={styles.btn} onPress={handleStart}>
-                        <Text style={styles.btnText}>{isGameOver ? 'RETRY' : 'PLAY'}</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity style={styles.linkBtn} onPress={() => setTutorial('menu')}>
-                        <Text style={styles.link}>How to play</Text>
-                    </TouchableOpacity>
-                </View>
+            {!isPlaying && !ending && (
+                <Menu
+                    skin={wheelSkin}
+                    isGameOver={isGameOver}
+                    score={score}
+                    best={bestScore}
+                    isNewBest={isNewBest}
+                    coins={shop.coins}
+                    coinsEarned={coinsEarned}
+                    onPlay={handleStart}
+                    onShop={() => setShowShop(true)}
+                    onHowTo={() => setTutorial('menu')}
+                />
             )}
 
-            {tutorial && <Tutorial onDone={closeTutorial} />}
+            {showShop && <Shop shop={shop} onChange={setShop} onClose={() => setShowShop(false)} />}
+
+            {tutorial && <Tutorial onDone={closeTutorial} skin={wheelSkin} startsGame={tutorial === 'start'} />}
 
             {/* Mute toggle, always available */}
             <TouchableOpacity style={[styles.iconBtn, styles.rightBtn]} onPress={() => setMuted(!muted)} hitSlop={12}>
@@ -338,7 +361,7 @@ const styles = StyleSheet.create({
     },
     flash: {
         ...StyleSheet.absoluteFillObject,
-        backgroundColor: COLORS.RED,
+        backgroundColor: UI.RED,
         zIndex: 18,
     },
     overlay: {
@@ -359,52 +382,6 @@ const styles = StyleSheet.create({
     subtle: {
         fontSize: 18,
         color: 'rgba(255,255,255,0.7)',
-    },
-    gameOver: {
-        fontSize: 30,
-        fontWeight: 'bold',
-        color: COLORS.RED,
-        marginBottom: 10,
-    },
-    finalScore: {
-        fontSize: 20,
-        color: 'white',
-        marginBottom: 8,
-    },
-    newBest: {
-        fontSize: 22,
-        fontWeight: '900',
-        color: COLORS.YELLOW,
-        marginBottom: 32,
-        letterSpacing: 1,
-    },
-    best: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: 'rgba(255,255,255,0.6)',
-        marginBottom: 32,
-        letterSpacing: 2,
-    },
-    btn: {
-        backgroundColor: 'white',
-        paddingHorizontal: 48,
-        paddingVertical: 15,
-        borderRadius: 30,
-    },
-    btnText: {
-        fontSize: 20,
-        fontWeight: 'bold',
-        color: 'black',
-        letterSpacing: 1,
-    },
-    linkBtn: {
-        marginTop: 22,
-        padding: 8,
-    },
-    link: {
-        color: 'rgba(255,255,255,0.7)',
-        fontSize: 16,
-        textDecorationLine: 'underline',
     },
     iconBtn: {
         position: 'absolute',

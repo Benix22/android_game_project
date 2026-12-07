@@ -1,46 +1,45 @@
 import React, { useEffect } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import Svg, { G, Path } from 'react-native-svg';
-import { COLORS, GAME_CONFIG } from '../constants/GameConfig';
+import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
+import { GAME_CONFIG } from '../constants/GameConfig';
+import { ColorKey, SYMBOLS, WHEEL_SKINS, WheelSkin } from '../constants/Skins';
 
 interface ColorPaddleProps {
     rotation: number; // 0, 1, 2, ...
     mode: 'normal' | 'hard';
+    skin?: WheelSkin;
+    size?: number;
 }
 
-// Helper to draw a segment
-const createArc = (startAngle: number, endAngle: number, radius: number) => {
-    const start = polarToCartesian(radius, radius, radius, endAngle);
-    const end = polarToCartesian(radius, radius, radius, startAngle);
+// Segment order (clockwise from the top-left edge). Must match the color sequences in GameScreen.
+const HARD_ORDER: ColorKey[] = ['R', 'B', 'G', 'Y'];
+const NORMAL_ORDER: ColorKey[] = ['R', 'G', 'B'];
 
-    const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
-
-    const d = [
-        "M", radius, radius,
-        "L", start.x, start.y,
-        "A", radius, radius, 0, largeArcFlag, 0, end.x, end.y,
-        "L", radius, radius
-    ].join(" ");
-
-    return d;
+const polar = (c: number, r: number, deg: number) => {
+    const rad = (deg - 90) * Math.PI / 180;
+    return { x: c + r * Math.cos(rad), y: c + r * Math.sin(rad) };
 };
 
-const polarToCartesian = (centerX: number, centerY: number, radius: number, angleInDegrees: number) => {
-    const angleInRadians = (angleInDegrees - 90) * Math.PI / 180.0;
-    return {
-        x: centerX + (radius * Math.cos(angleInRadians)),
-        y: centerY + (radius * Math.sin(angleInRadians))
-    };
-}
+/** Pie slice (inner = 0) or ring slice between two angles. */
+const segmentPath = (c: number, outer: number, inner: number, start: number, end: number) => {
+    const large = end - start <= 180 ? 0 : 1;
+    const o1 = polar(c, outer, start);
+    const o2 = polar(c, outer, end);
+    if (inner <= 0) {
+        return `M ${c} ${c} L ${o1.x} ${o1.y} A ${outer} ${outer} 0 ${large} 1 ${o2.x} ${o2.y} Z`;
+    }
+    const i1 = polar(c, inner, end);
+    const i2 = polar(c, inner, start);
+    return `M ${o1.x} ${o1.y} A ${outer} ${outer} 0 ${large} 1 ${o2.x} ${o2.y} L ${i1.x} ${i1.y} A ${inner} ${inner} 0 ${large} 0 ${i2.x} ${i2.y} Z`;
+};
 
-export const ColorPaddle: React.FC<ColorPaddleProps> = ({ rotation, mode }) => {
+export const ColorPaddle: React.FC<ColorPaddleProps> = ({ rotation, mode, skin = WHEEL_SKINS[0], size = GAME_CONFIG.PADDLE_SIZE }) => {
     const rotationAnim = useSharedValue(0);
     const isHard = mode === 'hard';
     const segmentAngle = isHard ? 90 : 120;
 
     useEffect(() => {
-        // Multiplier depends on mode: 120 deg for 3-seg, 90 deg for 4-seg
         rotationAnim.value = withSpring(rotation * segmentAngle, {
             stiffness: 150,
             damping: 15,
@@ -48,36 +47,46 @@ export const ColorPaddle: React.FC<ColorPaddleProps> = ({ rotation, mode }) => {
         });
     }, [rotation, segmentAngle]);
 
-    const animatedStyle = useAnimatedStyle(() => {
-        return {
-            transform: [{ rotate: `${rotationAnim.value}deg` }],
-        };
-    });
+    const animatedStyle = useAnimatedStyle(() => ({
+        transform: [{ rotate: `${rotationAnim.value}deg` }],
+    }));
 
-    const size = GAME_CONFIG.PADDLE_SIZE;
-    const radius = size / 2;
+    const c = size / 2;
+    const outer = c - 1;
+    const inner = skin.style === 'ring' ? outer * 0.45 : skin.style === 'gap' ? outer * 0.3 : 0;
+    const gap = skin.style === 'gap' ? 6 : 0;
+    const order = isHard ? HARD_ORDER : NORMAL_ORDER;
+    const symbolR = inner > 0 ? (outer + inner) / 2 : outer * 0.62;
 
     return (
         <Animated.View style={[styles.container, { width: size, height: size }, animatedStyle]}>
             <Svg height={size} width={size} viewBox={`0 0 ${size} ${size}`}>
-                <G rotation={isHard ? -45 : -60} origin={`${radius}, ${radius}`}>
-                    {isHard ? (
-                        <>
-                            {/* 4 Segments: Red, Blue, Green, Yellow */}
-                            {/* Order matches ALL_COLORS: R, B, G, Y */}
-                            <Path d={createArc(0, 90, radius)} fill={COLORS.RED} />
-                            <Path d={createArc(90, 180, radius)} fill={COLORS.BLUE} />
-                            <Path d={createArc(180, 270, radius)} fill={COLORS.GREEN} />
-                            <Path d={createArc(270, 360, radius)} fill={COLORS.YELLOW} />
-                        </>
-                    ) : (
-                        <>
-                            {/* 3 Segments */}
-                            <Path d={createArc(0, 120, radius)} fill={COLORS.RED} />
-                            <Path d={createArc(120, 240, radius)} fill={COLORS.GREEN} />
-                            <Path d={createArc(240, 360, radius)} fill={COLORS.BLUE} />
-                        </>
-                    )}
+                <G rotation={isHard ? -45 : -60} origin={`${c}, ${c}`}>
+                    {order.map((key, i) => {
+                        const start = i * segmentAngle + gap / 2;
+                        const end = (i + 1) * segmentAngle - gap / 2;
+                        const mid = (start + end) / 2;
+                        const p = polar(c, symbolR, mid);
+                        return (
+                            <G key={key}>
+                                <Path d={segmentPath(c, outer, inner, start, end)} fill={skin.palette[key]} />
+                                {skin.symbols && (
+                                    <SvgText
+                                        x={p.x}
+                                        y={p.y + size * 0.06}
+                                        fontSize={size * 0.17}
+                                        fill="rgba(255,255,255,0.95)"
+                                        textAnchor="middle"
+                                        rotation={mid}
+                                        origin={`${p.x}, ${p.y}`}
+                                    >
+                                        {SYMBOLS[key]}
+                                    </SvgText>
+                                )}
+                            </G>
+                        );
+                    })}
+                    {skin.style === 'pie' && <Circle cx={c} cy={c} r={outer * 0.16} fill="rgba(0,0,0,0.35)" />}
                 </G>
             </Svg>
         </Animated.View>

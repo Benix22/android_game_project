@@ -21,15 +21,15 @@ export const LEVEL_THRESHOLDS = {
     LEVEL_6: DEBUG_ENABLED ? 9 : 120,
 };
 
-// What changes at each level (shown in the level banner)
-export const LEVELS: { level: number; at: number; hint: string }[] = [
-    { level: 1, at: 0, hint: 'Tap to spin the wheel.\nMatch the color on top!' },
-    { level: 2, at: LEVEL_THRESHOLDS.LEVEL_2, hint: 'A 4th color joins the wheel' },
-    { level: 3, at: LEVEL_THRESHOLDS.LEVEL_3, hint: 'Balls change color on the way down' },
-    { level: 4, at: LEVEL_THRESHOLDS.LEVEL_4, hint: 'Balls come from below too!' },
-    { level: 5, at: LEVEL_THRESHOLDS.LEVEL_5, hint: 'Ghost balls vanish mid-fall' },
-    { level: 6, at: LEVEL_THRESHOLDS.LEVEL_6, hint: 'Spin direction flips after every catch' },
-];
+// What changes at each level (hint shown in the level banner, see i18n)
+export const LEVELS = [
+    { level: 1, at: 0, hint: 'hint1' },
+    { level: 2, at: LEVEL_THRESHOLDS.LEVEL_2, hint: 'hint2' },
+    { level: 3, at: LEVEL_THRESHOLDS.LEVEL_3, hint: 'hint3' },
+    { level: 4, at: LEVEL_THRESHOLDS.LEVEL_4, hint: 'hint4' },
+    { level: 5, at: LEVEL_THRESHOLDS.LEVEL_5, hint: 'hint5' },
+    { level: 6, at: LEVEL_THRESHOLDS.LEVEL_6, hint: 'hint6' },
+] as const;
 
 export const getLevel = (score: number) => {
     let current = 1;
@@ -46,21 +46,12 @@ export const GAME_CONFIG = {
     LEVEL_BANNER_MS: 2200,
 };
 
-export const COLORS = {
+// Color keys used by the game logic (how they look depends on the equipped skin)
+export const BASE_KEYS = ['R', 'G', 'B'] as const;
+export const ALL_KEYS = ['R', 'B', 'G', 'Y'] as const;
+
+// Fixed UI colors
+export const UI = {
     RED: '#FF5E5E',
-    GREEN: '#00CC66',
-    BLUE: '#5599FF',
     YELLOW: '#FFD700',
 };
-
-export type GameColor = typeof COLORS[keyof typeof COLORS];
-
-// 3 Colors (Normal)
-export const BASE_COLORS = [COLORS.RED, COLORS.GREEN, COLORS.BLUE] as const;
-
-// 4 Colors (Hard) - Order matters for rotation logic
-// R -> B -> G -> Y (Clockwise check needed)
-export const ALL_COLORS = [COLORS.RED, COLORS.BLUE, COLORS.GREEN, COLORS.YELLOW] as const;
-
-// Default for initial load
-export const COLOR_ARRAY = BASE_COLORS;

@@ -8,15 +8,19 @@ import Animated, {
     withSequence,
     withTiming,
 } from 'react-native-reanimated';
-import { COLORS } from '../constants/GameConfig';
+import { UI } from '../constants/GameConfig';
+import { t } from '../constants/i18n';
+import { WheelSkin } from '../constants/Skins';
 import { ColorPaddle } from './ColorPaddle';
 
 interface TutorialProps {
     onDone: () => void;
+    skin: WheelSkin;
+    startsGame: boolean;
 }
 
 /** First-run explanation: shows the wheel spinning on "taps" and the matching rule. */
-export const Tutorial: React.FC<TutorialProps> = ({ onDone }) => {
+export const Tutorial: React.FC<TutorialProps> = ({ onDone, skin, startsGame }) => {
     const [rotation, setRotation] = React.useState(0);
     const tap = useSharedValue(1);
     const ballY = useSharedValue(0);
@@ -42,21 +46,21 @@ export const Tutorial: React.FC<TutorialProps> = ({ onDone }) => {
 
     return (
         <TouchableOpacity activeOpacity={1} style={styles.container} onPress={onDone}>
-            <Text style={styles.title}>HOW TO PLAY</Text>
+            <Text style={styles.title}>{t('tutTitle')}</Text>
 
             <View style={styles.demo}>
-                <Animated.View style={[styles.ball, ballStyle]} />
+                <Animated.View style={[styles.ball, { backgroundColor: skin.palette.B }, ballStyle]} />
                 <View style={styles.paddle}>
-                    <ColorPaddle rotation={rotation} mode="normal" />
+                    <ColorPaddle rotation={rotation} mode="normal" skin={skin} />
                 </View>
                 <Animated.View style={[styles.tap, tapStyle]} />
             </View>
 
-            <Text style={styles.line}>👆 Tap anywhere to spin the wheel</Text>
-            <Text style={styles.line}>🎯 Catch each ball with the matching color on top</Text>
-            <Text style={styles.line}>💥 Wrong color = game over</Text>
+            <Text style={styles.line}>{t('tut1')}</Text>
+            <Text style={styles.line}>{t('tut2')}</Text>
+            <Text style={styles.line}>{t('tut3')}</Text>
 
-            <Text style={styles.cta}>Tap to start</Text>
+            <Text style={styles.cta}>{startsGame ? t('tutCta') : t('tutClose')}</Text>
         </TouchableOpacity>
     );
 };
@@ -87,7 +91,6 @@ const styles = StyleSheet.create({
         width: 20,
         height: 20,
         borderRadius: 10,
-        backgroundColor: COLORS.BLUE,
         marginTop: 10,
     },
     paddle: {
@@ -112,7 +115,7 @@ const styles = StyleSheet.create({
     },
     cta: {
         marginTop: 28,
-        color: COLORS.YELLOW,
+        color: UI.YELLOW,
         fontSize: 20,
         fontWeight: 'bold',
         letterSpacing: 1,

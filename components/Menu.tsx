@@ -1,0 +1,211 @@
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import Animated, {
+    FadeIn,
+    FadeInDown,
+    useAnimatedStyle,
+    useSharedValue,
+    withRepeat,
+    withSequence,
+    withTiming,
+    ZoomIn,
+} from 'react-native-reanimated';
+import { ALL_KEYS, APP_NAME, UI } from '../constants/GameConfig';
+import { t } from '../constants/i18n';
+import { WheelSkin } from '../constants/Skins';
+import { ColorPaddle } from './ColorPaddle';
+import { Coins } from './Coin';
+
+interface MenuProps {
+    skin: WheelSkin;
+    isGameOver: boolean;
+    score: number;
+    best: number;
+    isNewBest: boolean;
+    coins: number;
+    coinsEarned: number;
+    onPlay: () => void;
+    onShop: () => void;
+    onHowTo: () => void;
+}
+
+export const Menu: React.FC<MenuProps> = ({
+    skin, isGameOver, score, best, isNewBest, coins, coinsEarned, onPlay, onShop, onHowTo,
+}) => {
+    // Idle wheel spin
+    const [rotation, setRotation] = useState(0);
+    useEffect(() => {
+        const id = setInterval(() => setRotation(r => r + 1), 900);
+        return () => clearInterval(id);
+    }, []);
+
+    // Pulsing play button
+    const pulse = useSharedValue(1);
+    useEffect(() => {
+        pulse.value = withRepeat(withSequence(withTiming(1.06, { duration: 700 }), withTiming(1, { duration: 700 })), -1);
+    }, []);
+    const pulseStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
+
+    // Title letters colored with the equipped palette
+    let colorIndex = 0;
+    const title = APP_NAME.split('').map((ch, i) => {
+        if (ch === ' ' || ch === '&') return <Text key={i} style={styles.titleLetter}>{ch}</Text>;
+        const color = skin.palette[ALL_KEYS[colorIndex++ % 4]];
+        return <Text key={i} style={[styles.titleLetter, { color }]}>{ch}</Text>;
+    });
+
+    return (
+        <Animated.View entering={FadeIn.duration(250)} style={styles.overlay}>
+            <View style={styles.coinsCorner}>
+                <Coins amount={coins} size={18} />
+            </View>
+
+            <Text style={styles.title}>{title}</Text>
+
+            {isGameOver ? (
+                <Animated.View entering={ZoomIn.springify().damping(12)} style={styles.result}>
+                    <Text style={styles.gameOver}>{t('gameOver')}</Text>
+                    <Text style={styles.finalScore}>{score}</Text>
+                    {isNewBest ? (
+                        <Text style={styles.newBest}>{t('newBest')}</Text>
+                    ) : (
+                        <Text style={styles.best}>{t('best')} {best}</Text>
+                    )}
+                    {coinsEarned > 0 && (
+                        <Animated.View entering={FadeInDown.delay(250)} style={styles.earned}>
+                            <Coins amount={`+${coinsEarned}`} size={18} color={UI.YELLOW} />
+                            <Text style={styles.earnedText}> {t('earned')}</Text>
+                        </Animated.View>
+                    )}
+                </Animated.View>
+            ) : (
+                <View style={styles.result}>
+                    <View style={styles.wheel}>
+                        <ColorPaddle rotation={rotation} mode="hard" skin={skin} size={130} />
+                    </View>
+                    {best > 0 && <Text style={styles.best}>{t('best')} {best}</Text>}
+                </View>
+            )}
+
+            <Animated.View style={pulseStyle}>
+                <TouchableOpacity style={styles.btn} onPress={onPlay}>
+                    <Text style={styles.btnText}>{isGameOver ? t('retry') : t('play')}</Text>
+                </TouchableOpacity>
+            </Animated.View>
+
+            <TouchableOpacity style={styles.btnSecondary} onPress={onShop}>
+                <Text style={styles.btnSecondaryText}>🛍  {t('shop')}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.linkBtn} onPress={onHowTo}>
+                <Text style={styles.link}>{t('howToPlay')}</Text>
+            </TouchableOpacity>
+        </Animated.View>
+    );
+};
+
+const styles = StyleSheet.create({
+    overlay: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: 'rgba(0,0,0,0.55)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        zIndex: 20,
+    },
+    coinsCorner: {
+        position: 'absolute',
+        top: 60,
+        left: 20,
+    },
+    title: {
+        fontSize: 42,
+        fontWeight: '900',
+        letterSpacing: 2,
+        textAlign: 'center',
+        marginBottom: 24,
+        paddingHorizontal: 16,
+    },
+    titleLetter: {
+        color: 'white',
+        fontSize: 42,
+        fontWeight: '900',
+    },
+    result: {
+        alignItems: 'center',
+        marginBottom: 32,
+    },
+    wheel: {
+        marginBottom: 18,
+    },
+    gameOver: {
+        fontSize: 26,
+        fontWeight: 'bold',
+        color: UI.RED,
+        letterSpacing: 1,
+    },
+    finalScore: {
+        fontSize: 72,
+        fontWeight: '900',
+        color: 'white',
+        lineHeight: 84,
+    },
+    newBest: {
+        fontSize: 20,
+        fontWeight: '900',
+        color: UI.YELLOW,
+        letterSpacing: 1,
+    },
+    best: {
+        fontSize: 17,
+        fontWeight: 'bold',
+        color: 'rgba(255,255,255,0.6)',
+        letterSpacing: 2,
+    },
+    earned: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 14,
+    },
+    earnedText: {
+        color: 'rgba(255,255,255,0.7)',
+        fontSize: 15,
+    },
+    btn: {
+        backgroundColor: 'white',
+        paddingHorizontal: 56,
+        paddingVertical: 16,
+        borderRadius: 32,
+        minWidth: 220,
+        alignItems: 'center',
+    },
+    btnText: {
+        fontSize: 22,
+        fontWeight: '900',
+        color: '#111',
+        letterSpacing: 1,
+    },
+    btnSecondary: {
+        marginTop: 14,
+        borderWidth: 2,
+        borderColor: 'rgba(255,255,255,0.6)',
+        paddingVertical: 12,
+        borderRadius: 30,
+        minWidth: 220,
+        alignItems: 'center',
+    },
+    btnSecondaryText: {
+        fontSize: 17,
+        fontWeight: 'bold',
+        color: 'white',
+        letterSpacing: 1,
+    },
+    linkBtn: {
+        marginTop: 18,
+        padding: 8,
+    },
+    link: {
+        color: 'rgba(255,255,255,0.7)',
+        fontSize: 15,
+        textDecorationLine: 'underline',
+    },
+});
