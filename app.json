@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "android_game_project",
+    "name": "Spin & Catch",
     "slug": "android_game_project",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "androidgameproject",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true
@@ -14,13 +14,20 @@
     "android": {
       "package": "com.bruiz.androidgameproject",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#222222",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 1,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "web": {
       "output": "static",
@@ -32,12 +39,18 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
+          "imageWidth": 160,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#222222",
           "dark": {
-            "backgroundColor": "#000000"
+            "backgroundColor": "#222222"
           }
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "recordAudioAndroid": false
         }
       ]
     ],
@@ -50,6 +63,7 @@
       "eas": {
         "projectId": "f3acfd5d-c7e6-46f2-99da-f53ade193b9b"
       }
-    }
+    },
+    "backgroundColor": "#222222"
   }
 }

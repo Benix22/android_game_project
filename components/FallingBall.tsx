@@ -113,8 +113,6 @@ export const FallingBall: React.FC<FallingBallProps> = ({ id, color, speed, orig
             targetDistance = paddleY + (GAME_CONFIG.PADDLE_SIZE / 2);
         }
 
-        const baseDuration = 3000;
-        const totalDuration = baseDuration / speed;
 
         const currentPos = translateY.value;
         const remainingDistance = Math.abs(targetDistance - currentPos); // Distance is absolute

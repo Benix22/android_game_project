@@ -1,0 +1,53 @@
+import { AudioPlayer, setAudioModeAsync, useAudioPlayer } from 'expo-audio';
+import { useCallback, useEffect, useRef } from 'react';
+
+const MUSIC_VOLUME = 0.35;
+
+/**
+ * Sound effects + looping background music.
+ * Music only plays while `active` (app in foreground) and not muted.
+ */
+export function useGameAudio(muted: boolean, active: boolean) {
+    const hitPlayer = useAudioPlayer(require('../assets/drop.mp3'));
+    const failPlayer = useAudioPlayer(require('../assets/fail.mp3'));
+    const levelPlayer = useAudioPlayer(require('../assets/drop2.mp3'));
+    const musicPlayer = useAudioPlayer(require('../assets/music.mp3'));
+
+    const mutedRef = useRef(muted);
+    mutedRef.current = muted;
+
+    useEffect(() => {
+        setAudioModeAsync({
+            playsInSilentMode: false,
+            interruptionMode: 'mixWithOthers',
+            shouldPlayInBackground: false,
+        }).catch(() => { });
+    }, []);
+
+    useEffect(() => {
+        try {
+            musicPlayer.loop = true;
+            musicPlayer.volume = MUSIC_VOLUME;
+            if (!muted && active) musicPlayer.play();
+            else musicPlayer.pause();
+        } catch {
+            // Player may be released while the app is closing
+        }
+    }, [muted, active, musicPlayer]);
+
+    const fire = useCallback((player: AudioPlayer) => {
+        if (mutedRef.current) return;
+        try {
+            player.seekTo(0).catch(() => { });
+            player.play();
+        } catch {
+            // ignore
+        }
+    }, []);
+
+    return {
+        playHit: useCallback(() => fire(hitPlayer), [fire, hitPlayer]),
+        playFail: useCallback(() => fire(failPlayer), [fire, failPlayer]),
+        playLevelUp: useCallback(() => fire(levelPlayer), [fire, levelPlayer]),
+    };
+}
