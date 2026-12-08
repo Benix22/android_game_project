@@ -559,9 +559,14 @@ export const GameScreen = () => {
         if (!ok) ok = applyMagnet(c => c === color, lvl, 'top');
 
         if (!ok) {
-            if (!handleMiss('top')) return;
-            bossRef.current = { ...b, round: b.round + 1 }; // shield saved you: it attacks again
-            setBoss(bossRef.current);
+            // The boss is only a bonus: missing it never ends the run, it just escapes (no reward)
+            bossRef.current = null;
+            setBoss(null);
+            addFloat(t('bossEscaped'), 'rgba(255,255,255,0.85)', 'top');
+            addBurst('top', wheelSkin.palette[color], 'burst');
+            haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning));
+            scoreRef.current += 1;
+            incrementScore(); // level up anyway
             return;
         }
 
