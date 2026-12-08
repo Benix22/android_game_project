@@ -6,6 +6,11 @@ import Animated, { FadeInDown, FadeOut, useAnimatedStyle, useSharedValue, withSe
 import {
     ALL_KEYS,
     BASE_KEYS,
+    ENABLE_DEBUG_MENU,
+    FAST_BALLS_PER_LEVEL,
+    NORMAL_BALLS_PER_LEVEL,
+    setBallsPerLevel,
+    BALLS_PER_LEVEL,
     GAME_CONFIG,
     getLevel,
     LEVELS,
@@ -14,7 +19,7 @@ import {
     UI,
 } from '../constants/GameConfig';
 import { t } from '../constants/i18n';
-import { CatchEffect, coinsForGame, ColorKey, rollChestReward, WHEEL_SKINS, RETRY_LEVEL_COST, DEFAULT_SHOP, getBackground, getWheel, ShopState } from '../constants/Skins';
+import { BACKGROUND_SKINS, CatchEffect, coinsForGame, ColorKey, rollChestReward, WHEEL_SKINS, RETRY_LEVEL_COST, DEFAULT_SHOP, getBackground, getWheel, ShopState } from '../constants/Skins';
 import { AD_RETRIES_PER_RUN } from '../constants/Ads';
 import { useGameAudio } from '../hooks/useGameAudio';
 import { initAds, isPrivacyOptionsRequired, showPrivacyOptions, useRewardedAd } from '../services/ads';
@@ -22,6 +27,7 @@ import { speedAtScore, useGameLoop } from '../hooks/useGameLoop';
 import { usePersistentState } from '../hooks/usePersistentState';
 import { Background } from './Background';
 import { ChestReveal } from './ChestReveal';
+import { DebugMenu } from './DebugMenu';
 import { ColorPaddle } from './ColorPaddle';
 import { FallingBall } from './FallingBall';
 import { HIT_BURST_DURATION, HitBurst } from './HitBurst';
@@ -73,6 +79,12 @@ export const GameScreen = () => {
     })();
     const chestFree = chest.freeDay !== today;
     const chestAd = !chestFree && chest.adDay !== today;
+    // Test menu
+    const [showDebug, setShowDebug] = useState(false);
+    const [fastLevels, setFastLevels, fastLoaded] = usePersistentState<boolean>('debugFastLevels', BALLS_PER_LEVEL === FAST_BALLS_PER_LEVEL);
+    useEffect(() => {
+        if (ENABLE_DEBUG_MENU && fastLoaded) setBallsPerLevel(fastLevels ? FAST_BALLS_PER_LEVEL : NORMAL_BALLS_PER_LEVEL);
+    }, [fastLevels, fastLoaded]);
     const [toast, setToast] = useState<string | null>(null);
     const showToast = (text: string) => {
         setToast(text);
@@ -410,12 +422,37 @@ export const GameScreen = () => {
                     chest={chestFree ? { kind: 'free', ready: true } : chestAd ? { kind: 'ad', ready: rewarded.ready } : null}
                     onChest={openChest}
                     onShop={() => setShowShop(true)}
+                    onSecret={ENABLE_DEBUG_MENU ? () => setShowDebug(true) : undefined}
                     onHowTo={() => setTutorial('menu')}
                 />
             )}
 
             {chestReward !== null && (
                 <ChestReveal amount={chestReward} onOpened={audio.playCoin} onClose={() => setChestReward(null)} />
+            )}
+
+            {showDebug && (
+                <DebugMenu
+                    coins={shop.coins}
+                    fastLevels={fastLevels}
+                    onAddCoins={n => setShop({ ...shop, coins: shop.coins + n })}
+                    onSetCoins={n => setShop({ ...shop, coins: n })}
+                    onStartLevel={l => { setShowDebug(false); beginGame(l); }}
+                    onToggleFast={v => {
+                        setBallsPerLevel(v ? FAST_BALLS_PER_LEVEL : NORMAL_BALLS_PER_LEVEL);
+                        setFastLevels(v);
+                    }}
+                    onUnlockAll={() => setShop({
+                        ...shop,
+                        ownedWheels: WHEEL_SKINS.map(w => w.id),
+                        ownedBackgrounds: BACKGROUND_SKINS.map(b => b.id),
+                    })}
+                    onLockAll={() => setShop({ ...DEFAULT_SHOP, coins: shop.coins })}
+                    onResetChest={() => { setChest({ freeDay: '', adDay: '' }); showToast('Cofre reiniciado'); }}
+                    onResetBest={() => { setBestScore(0); bestRef.current = 0; showToast('Récord borrado'); }}
+                    onShowTutorial={() => { setShowDebug(false); setTutorialSeen(false); setTutorial('menu'); }}
+                    onClose={() => setShowDebug(false)}
+                />
             )}
 
             {showShop && <Shop shop={shop} onChange={setShop} onClose={() => setShowShop(false)} />}
@@ -488,7 +525,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: 18,
         paddingVertical: 10,
         borderRadius: 22,
-        zIndex: 55,
+        zIndex: 95, // above the test menu too
         marginHorizontal: 20,
     },
     toastText: {

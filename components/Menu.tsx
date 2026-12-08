@@ -34,12 +34,25 @@ interface MenuProps {
     chest: { kind: 'free' | 'ad'; ready: boolean } | null; // daily chest available (null = come back tomorrow)
     onChest: () => void;
     onShop: () => void;
+    onSecret?: () => void; // 7 taps on the title (test menu)
     onHowTo: () => void;
 }
 
 export const Menu: React.FC<MenuProps> = ({
-    skin, isGameOver, score, best, isNewBest, coins, coinsEarned, onPlay, retryLevel, retryCost, onRetryLevel, adRetry, onWatchAd, onPrivacy, chest, onChest, onShop, onHowTo,
+    skin, isGameOver, score, best, isNewBest, coins, coinsEarned, onPlay, retryLevel, retryCost, onRetryLevel, adRetry, onWatchAd, onPrivacy, chest, onChest, onShop, onHowTo, onSecret,
 }) => {
+    // Hidden test menu: 7 quick taps on the title
+    const taps = React.useRef<number[]>([]);
+    const tapTitle = () => {
+        if (!onSecret) return;
+        const now = Date.now();
+        taps.current = [...taps.current.filter(ts => now - ts < 3000), now];
+        if (taps.current.length >= 7) {
+            taps.current = [];
+            onSecret();
+        }
+    };
+
     // Idle wheel spin
     const [rotation, setRotation] = useState(0);
     useEffect(() => {
@@ -83,7 +96,7 @@ export const Menu: React.FC<MenuProps> = ({
                 </Animated.View>
             )}
 
-            <Text style={styles.title}>{title}</Text>
+            <Text style={styles.title} onPress={tapTitle} suppressHighlighting>{title}</Text>
 
             {isGameOver ? (
                 <Animated.View entering={ZoomIn.springify().damping(12)} style={styles.result}>
