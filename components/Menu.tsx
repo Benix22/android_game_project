@@ -11,7 +11,8 @@ import Animated, {
     ZoomIn,
 } from 'react-native-reanimated';
 import { ALL_KEYS, APP_NAME, UI } from '../constants/GameConfig';
-import { t } from '../constants/i18n';
+import { GAME_MODES, GameMode } from '../constants/Gameplay';
+import { StringKey, t } from '../constants/i18n';
 import { WheelSkin } from '../constants/Skins';
 import { ColorPaddle } from './ColorPaddle';
 import { Coins } from './Coin';
@@ -19,6 +20,9 @@ import { Coins } from './Coin';
 interface MenuProps {
     skin: WheelSkin;
     isGameOver: boolean;
+    gameOverTitle: string;
+    mode: GameMode;
+    onModeChange: (m: GameMode) => void;
     score: number;
     best: number;
     isNewBest: boolean;
@@ -38,8 +42,10 @@ interface MenuProps {
     onHowTo: () => void;
 }
 
+const MODE_LABEL: Record<GameMode, StringKey> = { classic: 'modeClassic', time: 'modeTime', zen: 'modeZen', sudden: 'modeSudden' };
+
 export const Menu: React.FC<MenuProps> = ({
-    skin, isGameOver, score, best, isNewBest, coins, coinsEarned, onPlay, retryLevel, retryCost, onRetryLevel, adRetry, onWatchAd, onPrivacy, chest, onChest, onShop, onHowTo, onSecret,
+    skin, isGameOver, gameOverTitle, mode, onModeChange, score, best, isNewBest, coins, coinsEarned, onPlay, retryLevel, retryCost, onRetryLevel, adRetry, onWatchAd, onPrivacy, chest, onChest, onShop, onHowTo, onSecret,
 }) => {
     // Hidden test menu: 7 quick taps on the title
     const taps = React.useRef<number[]>([]);
@@ -100,7 +106,7 @@ export const Menu: React.FC<MenuProps> = ({
 
             {isGameOver ? (
                 <Animated.View entering={ZoomIn.springify().damping(12)} style={styles.result}>
-                    <Text style={styles.gameOver}>{t('gameOver')}</Text>
+                    <Text style={styles.gameOver}>{gameOverTitle}</Text>
                     <Text style={styles.finalScore}>{score}</Text>
                     {isNewBest ? (
                         <Text style={styles.newBest}>{t('newBest')}</Text>
@@ -122,6 +128,15 @@ export const Menu: React.FC<MenuProps> = ({
                     {best > 0 && <Text style={styles.best}>{t('best')} {best}</Text>}
                 </View>
             )}
+
+            {/* Game mode selector */}
+            <View style={styles.modes}>
+                {GAME_MODES.map(m => (
+                    <TouchableOpacity key={m} style={[styles.modeChip, mode === m && styles.modeChipActive]} onPress={() => onModeChange(m)}>
+                        <Text style={[styles.modeText, mode === m && styles.modeTextActive]}>{t(MODE_LABEL[m])}</Text>
+                    </TouchableOpacity>
+                ))}
+            </View>
 
             <Animated.View style={pulseStyle}>
                 <TouchableOpacity style={styles.btn} onPress={onPlay}>
@@ -280,6 +295,33 @@ const styles = StyleSheet.create({
     earnedText: {
         color: 'rgba(255,255,255,0.7)',
         fontSize: 15,
+    },
+    modes: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        gap: 6,
+        marginBottom: 18,
+        paddingHorizontal: 16,
+    },
+    modeChip: {
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: 16,
+        borderWidth: 1.5,
+        borderColor: 'rgba(255,255,255,0.3)',
+    },
+    modeChipActive: {
+        backgroundColor: 'white',
+        borderColor: 'white',
+    },
+    modeText: {
+        color: 'rgba(255,255,255,0.75)',
+        fontWeight: 'bold',
+        fontSize: 13,
+    },
+    modeTextActive: {
+        color: '#111',
     },
     btn: {
         backgroundColor: 'white',

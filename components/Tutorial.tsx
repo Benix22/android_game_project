@@ -60,6 +60,12 @@ export const Tutorial: React.FC<TutorialProps> = ({ onDone, skin, startsGame }) 
             <Text style={styles.line}>{t('tut2')}</Text>
             <Text style={styles.line}>{t('tut3')}</Text>
 
+            <Text style={styles.subTitle}>{t('tutSpecialTitle')}</Text>
+            <Text style={styles.small}>{t('tutRainbow')}</Text>
+            <Text style={styles.small}>{t('tutBomb')}</Text>
+            <Text style={styles.small}>{t('tutGold')}</Text>
+            <Text style={styles.small}>{t('tutPower')}</Text>
+
             <Text style={styles.cta}>{startsGame ? t('tutCta') : t('tutClose')}</Text>
         </TouchableOpacity>
     );
@@ -82,7 +88,7 @@ const styles = StyleSheet.create({
         marginBottom: 24,
     },
     demo: {
-        height: 230,
+        height: 200,
         width: 200,
         alignItems: 'center',
         marginBottom: 24,
@@ -112,6 +118,20 @@ const styles = StyleSheet.create({
         fontSize: 17,
         textAlign: 'center',
         marginBottom: 10,
+    },
+    subTitle: {
+        color: 'white',
+        fontSize: 16,
+        fontWeight: '900',
+        letterSpacing: 1,
+        marginTop: 14,
+        marginBottom: 6,
+    },
+    small: {
+        color: 'rgba(255,255,255,0.85)',
+        fontSize: 14,
+        textAlign: 'center',
+        marginBottom: 4,
     },
     cta: {
         marginTop: 28,

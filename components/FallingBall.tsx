@@ -11,7 +11,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { ALL_KEYS, GAME_CONFIG } from '../constants/GameConfig';
 import { ColorKey, WheelSkin } from '../constants/Skins';
+import { BallKind, PowerUp } from '../constants/Gameplay';
 import { BallArt, BallTrail } from './BallArt';
+import { BombArt, GoldHalo, PowerUpArt, RainbowArt } from './SpecialBallArt';
 
 interface FallingBallProps {
     id: string;
@@ -25,9 +27,12 @@ interface FallingBallProps {
     isLevel3?: boolean;
     paddleY: number;
     isGhost?: boolean;
+    kind?: BallKind;
+    power?: PowerUp;
 }
 
-export const FallingBall: React.FC<FallingBallProps> = ({ id, color, skin, speed, origin = 'top', onHit, gameHeight, paused, isLevel3, paddleY, isGhost }) => {
+export const FallingBall: React.FC<FallingBallProps> = ({ id, color, skin, speed, origin = 'top', onHit, gameHeight, paused, isLevel3, paddleY, isGhost, kind = 'normal', power }) => {
+    const changesColor = isLevel3 && kind !== 'rainbow' && kind !== 'powerup';
     // Initial position depends on origin
     const startPos = origin === 'top' ? -GAME_CONFIG.BALL_SIZE : gameHeight;
     const translateY = useSharedValue(startPos);
@@ -71,7 +76,7 @@ export const FallingBall: React.FC<FallingBallProps> = ({ id, color, skin, speed
     useAnimatedReaction(
         () => translateY.value,
         (currentValue: number) => {
-            if (isLevel3 && !hasSwitchedColor.value) {
+            if (changesColor && !hasSwitchedColor.value) {
                 // Calculate percentage traveled
                 let start = origin === 'top' ? -GAME_CONFIG.BALL_SIZE : gameHeight;
                 let end = origin === 'top'
@@ -156,8 +161,12 @@ export const FallingBall: React.FC<FallingBallProps> = ({ id, color, skin, speed
                 opacityStyle // Apply ghost effect
             ]}
         >
-            <BallTrail skin={skin} colorKey={currentBallColor} up={origin === 'top'} />
-            <BallArt skin={skin} colorKey={currentBallColor} />
+            {kind !== 'powerup' && kind !== 'bomb' && <BallTrail skin={skin} colorKey={currentBallColor} up={origin === 'top'} />}
+            {kind === 'rainbow' && <RainbowArt skin={skin} />}
+            {kind === 'bomb' && <BombArt color={skin.palette[currentBallColor]} />}
+            {kind === 'powerup' && power && <PowerUpArt power={power} />}
+            {(kind === 'normal' || kind === 'gold') && <BallArt skin={skin} colorKey={currentBallColor} />}
+            {kind === 'gold' && <GoldHalo />}
         </Animated.View>
     );
 };

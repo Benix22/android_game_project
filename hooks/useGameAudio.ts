@@ -50,7 +50,16 @@ export function useGameAudio(muted: boolean, active: boolean) {
         }
     }, []);
 
+    const setMusicRate = useCallback((rate: number) => {
+        try {
+            musicPlayer.playbackRate = rate;
+        } catch {
+            // ignore
+        }
+    }, [musicPlayer]);
+
     return {
+        setMusicRate,
         playHit: useCallback((sound: HitSound = 'default') => {
             const player =
                 sound === 'chime' ? chimePlayer :

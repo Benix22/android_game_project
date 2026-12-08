@@ -11,6 +11,8 @@ interface DebugMenuProps {
     onAddCoins: (n: number) => void;
     onSetCoins: (n: number) => void;
     onStartLevel: (level: number) => void;
+    onBossNow: () => void;
+    onAllPowers: () => void;
     onToggleFast: (v: boolean) => void;
     onUnlockAll: () => void;
     onLockAll: () => void;
@@ -48,6 +50,12 @@ export const DebugMenu: React.FC<DebugMenuProps> = p => (
             <Text style={styles.section}>Empezar en el nivel</Text>
             <View style={styles.row}>
                 {[1, 2, 3, 4, 5, 6].map(l => <Btn key={l} label={`${l}`} onPress={() => p.onStartLevel(l)} color="rgba(255,215,0,0.25)" />)}
+            </View>
+
+            <Text style={styles.section}>Jugabilidad</Text>
+            <View style={styles.row}>
+                <Btn label="👑 Jefe ahora" onPress={p.onBossNow} color="rgba(255,77,109,0.3)" />
+                <Btn label="⚡ Con todos los potenciadores" onPress={p.onAllPowers} color="rgba(192,139,255,0.3)" />
             </View>
 
             <Text style={styles.section}>Niveles rápidos</Text>
