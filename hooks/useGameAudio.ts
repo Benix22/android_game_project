@@ -1,5 +1,6 @@
 import { AudioPlayer, setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { useCallback, useEffect, useRef } from 'react';
+import { HitSound } from '../constants/Skins';
 
 const MUSIC_VOLUME = 0.35;
 
@@ -12,6 +13,10 @@ export function useGameAudio(muted: boolean, active: boolean) {
     const failPlayer = useAudioPlayer(require('../assets/fail.mp3'));
     const levelPlayer = useAudioPlayer(require('../assets/drop2.mp3'));
     const musicPlayer = useAudioPlayer(require('../assets/music.mp3'));
+    const chimePlayer = useAudioPlayer(require('../assets/hit_chime.mp3'));
+    const popPlayer = useAudioPlayer(require('../assets/hit_pop.mp3'));
+    const zapPlayer = useAudioPlayer(require('../assets/hit_zap.mp3'));
+    const coinPlayer = useAudioPlayer(require('../assets/hit_coin.mp3'));
 
     const mutedRef = useRef(muted);
     mutedRef.current = muted;
@@ -46,7 +51,15 @@ export function useGameAudio(muted: boolean, active: boolean) {
     }, []);
 
     return {
-        playHit: useCallback(() => fire(hitPlayer), [fire, hitPlayer]),
+        playHit: useCallback((sound: HitSound = 'default') => {
+            const player =
+                sound === 'chime' ? chimePlayer :
+                    sound === 'pop' ? popPlayer :
+                        sound === 'zap' ? zapPlayer :
+                            sound === 'coin' ? coinPlayer : hitPlayer;
+            fire(player);
+        }, [fire, hitPlayer, chimePlayer, popPlayer, zapPlayer, coinPlayer]),
+        playCoin: useCallback(() => fire(coinPlayer), [fire, coinPlayer]),
         playFail: useCallback(() => fire(failPlayer), [fire, failPlayer]),
         playLevelUp: useCallback(() => fire(levelPlayer), [fire, levelPlayer]),
     };

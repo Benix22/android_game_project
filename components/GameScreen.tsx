@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeOut, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import {
     ALL_KEYS,
     BASE_KEYS,
@@ -14,13 +14,14 @@ import {
     UI,
 } from '../constants/GameConfig';
 import { t } from '../constants/i18n';
-import { coinsForGame, ColorKey, RETRY_LEVEL_COST, DEFAULT_SHOP, getBackground, getWheel, ShopState } from '../constants/Skins';
+import { CatchEffect, coinsForGame, ColorKey, rollChestReward, WHEEL_SKINS, RETRY_LEVEL_COST, DEFAULT_SHOP, getBackground, getWheel, ShopState } from '../constants/Skins';
 import { AD_RETRIES_PER_RUN } from '../constants/Ads';
 import { useGameAudio } from '../hooks/useGameAudio';
 import { initAds, isPrivacyOptionsRequired, showPrivacyOptions, useRewardedAd } from '../services/ads';
 import { speedAtScore, useGameLoop } from '../hooks/useGameLoop';
 import { usePersistentState } from '../hooks/usePersistentState';
 import { Background } from './Background';
+import { ChestReveal } from './ChestReveal';
 import { ColorPaddle } from './ColorPaddle';
 import { FallingBall } from './FallingBall';
 import { HIT_BURST_DURATION, HitBurst } from './HitBurst';
@@ -31,7 +32,7 @@ import { Tutorial } from './Tutorial';
 
 type Origin = 'top' | 'bottom';
 type Ball = { id: string; color: ColorKey; speed: number; origin: Origin };
-type Burst = { id: string; x: number; y: number; color: string };
+type Burst = { id: string; x: number; y: number; color: string; effect: CatchEffect };
 
 // Colors as seen at the top of the wheel, in rotation order (must match ColorPaddle drawing)
 const TOP_SEQUENCE_HARD: ColorKey[] = ['R', 'Y', 'G', 'B'];
@@ -63,6 +64,20 @@ export const GameScreen = () => {
     const bgSkin = getBackground(shop.background);
     const [showShop, setShowShop] = useState(false);
     const [coinsEarned, setCoinsEarned] = useState(0);
+    // Daily chest: one free per day + one extra per day by watching an ad
+    const [chest, setChest] = usePersistentState<{ freeDay: string; adDay: string }>('chest', { freeDay: '', adDay: '' });
+    const [chestReward, setChestReward] = useState<number | null>(null);
+    const today = (() => {
+        const d = new Date();
+        return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    })();
+    const chestFree = chest.freeDay !== today;
+    const chestAd = !chestFree && chest.adDay !== today;
+    const [toast, setToast] = useState<string | null>(null);
+    const showToast = (text: string) => {
+        setToast(text);
+        setTimeout(() => setToast(null), 2800);
+    };
     const [ending, setEnding] = useState(false); // short beat between failing and the game-over menu
     const showField = isPlaying || ending;
 
@@ -147,6 +162,13 @@ export const GameScreen = () => {
         audio.playLevelUp();
         haptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
         if (lvl.level === 6) directionRef.current = -1; // Level 6 starts inverted
+
+        // Achievement wheels unlock when their level is reached
+        const unlocked = WHEEL_SKINS.filter(w => w.unlockLevel === lvl.level && !shop.ownedWheels.includes(w.id));
+        if (unlocked.length) {
+            setShop({ ...shop, ownedWheels: [...shop.ownedWheels, ...unlocked.map(w => w.id)] });
+            showToast(t('unlockedGold'));
+        }
     }, [score, isPlaying]);
 
     // Spawning: a self-scheduling timer so scoring doesn't reset the spawn rhythm
@@ -173,7 +195,7 @@ export const GameScreen = () => {
 
     const addBurst = (origin: Origin, key: ColorKey) => {
         const y = origin === 'top' ? paddleY - GAME_CONFIG.PADDLE_SIZE / 2 : paddleY + GAME_CONFIG.PADDLE_SIZE / 2;
-        const burst = { id: `${Date.now()}-${Math.random()}`, x: SCREEN_WIDTH / 2, y, color: wheelSkin.palette[key] };
+        const burst = { id: `${Date.now()}-${Math.random()}`, x: SCREEN_WIDTH / 2, y, color: wheelSkin.palette[key], effect: wheelSkin.effect ?? 'burst' };
         setBursts(prev => [...prev, burst]);
         setTimeout(() => setBursts(prev => prev.filter(b => b.id !== burst.id)), HIT_BURST_DURATION + 50);
     };
@@ -226,7 +248,7 @@ export const GameScreen = () => {
 
         scoreRef.current += 1;
         incrementScore();
-        audio.playHit();
+        audio.playHit(wheelSkin.sound);
         haptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
         addBurst(origin, color);
         scoreScale.value = withSequence(withTiming(1.3, { duration: 80 }), withTiming(1, { duration: 160 }));
@@ -268,8 +290,20 @@ export const GameScreen = () => {
     // Preload the video while the game-over menu is on screen
     useEffect(() => {
         // (re)load after a video is closed without reward, too
-        if (!isPlaying && !ending && canWatchAd && !rewarded.showing) rewarded.load();
-    }, [isPlaying, ending, canWatchAd, rewarded.showing]);
+        if (!isPlaying && !ending && (canWatchAd || chestAd) && !rewarded.showing) rewarded.load();
+    }, [isPlaying, ending, canWatchAd, chestAd, rewarded.showing]);
+
+    const grantChest = (kind: 'free' | 'ad') => {
+        const amount = rollChestReward();
+        setShop({ ...shop, coins: shop.coins + amount });
+        setChest(kind === 'free' ? { ...chest, freeDay: today } : { ...chest, adDay: today });
+        setChestReward(amount);
+    };
+
+    const openChest = () => {
+        if (chestFree) grantChest('free');
+        else if (chestAd && rewarded.ready) rewarded.show(() => grantChest('ad'));
+    };
 
     const watchAdRetry = () => {
         if (!canWatchAd) return;
@@ -328,12 +362,18 @@ export const GameScreen = () => {
                     />
                 ))}
 
-                {bursts.map(b => <HitBurst key={b.id} x={b.x} y={b.y} color={b.color} />)}
+                {bursts.map(b => <HitBurst key={b.id} x={b.x} y={b.y} color={b.color} effect={b.effect} />)}
             </Animated.View>
 
             <Animated.View pointerEvents="none" style={[styles.flash, flashStyle]} />
 
             {banner && !userPaused && <LevelBanner text={banner.text} hint={banner.hint} />}
+
+            {toast && (
+                <Animated.View entering={FadeInDown} exiting={FadeOut} style={styles.toast} pointerEvents="none">
+                    <Text style={styles.toastText}>{toast}</Text>
+                </Animated.View>
+            )}
 
             {/* Pause button */}
             {isPlaying && !userPaused && (
@@ -367,9 +407,15 @@ export const GameScreen = () => {
                     adRetry={canWatchAd ? { ready: rewarded.ready } : null}
                     onWatchAd={watchAdRetry}
                     onPrivacy={privacyRequired ? showPrivacyOptions : null}
+                    chest={chestFree ? { kind: 'free', ready: true } : chestAd ? { kind: 'ad', ready: rewarded.ready } : null}
+                    onChest={openChest}
                     onShop={() => setShowShop(true)}
                     onHowTo={() => setTutorial('menu')}
                 />
+            )}
+
+            {chestReward !== null && (
+                <ChestReveal amount={chestReward} onOpened={audio.playCoin} onClose={() => setChestReward(null)} />
             )}
 
             {showShop && <Shop shop={shop} onChange={setShop} onClose={() => setShowShop(false)} />}
@@ -431,6 +477,25 @@ const styles = StyleSheet.create({
     subtle: {
         fontSize: 18,
         color: 'rgba(255,255,255,0.7)',
+    },
+    toast: {
+        position: 'absolute',
+        top: 120,
+        alignSelf: 'center',
+        backgroundColor: 'rgba(20,16,4,0.92)',
+        borderColor: '#FFC83D',
+        borderWidth: 2,
+        paddingHorizontal: 18,
+        paddingVertical: 10,
+        borderRadius: 22,
+        zIndex: 55,
+        marginHorizontal: 20,
+    },
+    toastText: {
+        color: '#FFE08A',
+        fontWeight: 'bold',
+        fontSize: 15,
+        textAlign: 'center',
     },
     iconBtn: {
         position: 'absolute',

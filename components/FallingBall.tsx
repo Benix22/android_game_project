@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
 import Animated, {
     Easing,
     cancelAnimation,
@@ -10,7 +10,8 @@ import Animated, {
     withTiming
 } from 'react-native-reanimated';
 import { ALL_KEYS, GAME_CONFIG } from '../constants/GameConfig';
-import { ColorKey, SYMBOLS, WheelSkin } from '../constants/Skins';
+import { ColorKey, WheelSkin } from '../constants/Skins';
+import { BallArt, BallTrail } from './BallArt';
 
 interface FallingBallProps {
     id: string;
@@ -147,17 +148,16 @@ export const FallingBall: React.FC<FallingBallProps> = ({ id, color, skin, speed
         };
     });
 
-    const fill = skin.palette[currentBallColor];
     return (
         <Animated.View
             style={[
                 styles.ball,
-                { backgroundColor: fill, shadowColor: fill },
                 animatedStyle,
                 opacityStyle // Apply ghost effect
             ]}
         >
-            {skin.symbols && <Text style={styles.symbol}>{SYMBOLS[currentBallColor]}</Text>}
+            <BallTrail skin={skin} colorKey={currentBallColor} up={origin === 'top'} />
+            <BallArt skin={skin} colorKey={currentBallColor} />
         </Animated.View>
     );
 };
@@ -170,19 +170,5 @@ const styles = StyleSheet.create({
         marginLeft: -GAME_CONFIG.BALL_SIZE / 2,
         width: GAME_CONFIG.BALL_SIZE,
         height: GAME_CONFIG.BALL_SIZE,
-        borderRadius: GAME_CONFIG.BALL_SIZE / 2,
-        borderWidth: 2,
-        borderColor: 'rgba(255,255,255,0.35)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        shadowOpacity: 0.8,
-        shadowRadius: 8,
-        shadowOffset: { width: 0, height: 0 },
-    },
-    symbol: {
-        color: 'white',
-        fontSize: 10,
-        lineHeight: 12,
-        fontWeight: 'bold',
     },
 });

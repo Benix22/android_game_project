@@ -31,12 +31,14 @@ interface MenuProps {
     adRetry: { ready: boolean } | null; // rewarded-video retry (null = not offered)
     onWatchAd: () => void;
     onPrivacy: (() => void) | null; // shown when GDPR privacy options are required
+    chest: { kind: 'free' | 'ad'; ready: boolean } | null; // daily chest available (null = come back tomorrow)
+    onChest: () => void;
     onShop: () => void;
     onHowTo: () => void;
 }
 
 export const Menu: React.FC<MenuProps> = ({
-    skin, isGameOver, score, best, isNewBest, coins, coinsEarned, onPlay, retryLevel, retryCost, onRetryLevel, adRetry, onWatchAd, onPrivacy, onShop, onHowTo,
+    skin, isGameOver, score, best, isNewBest, coins, coinsEarned, onPlay, retryLevel, retryCost, onRetryLevel, adRetry, onWatchAd, onPrivacy, chest, onChest, onShop, onHowTo,
 }) => {
     // Idle wheel spin
     const [rotation, setRotation] = useState(0);
@@ -51,6 +53,7 @@ export const Menu: React.FC<MenuProps> = ({
         pulse.value = withRepeat(withSequence(withTiming(1.06, { duration: 700 }), withTiming(1, { duration: 700 })), -1);
     }, []);
     const pulseStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
+    const chestPulseStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${(pulse.value - 1) * 60}deg` }] }));
 
     // Title letters colored with the equipped palette
     let colorIndex = 0;
@@ -65,6 +68,20 @@ export const Menu: React.FC<MenuProps> = ({
             <View style={styles.coinsCorner}>
                 <Coins amount={coins} size={18} />
             </View>
+
+            {chest && (
+                <Animated.View entering={FadeInDown.delay(200)} style={[styles.chestCorner, chestPulseStyle]}>
+                    <TouchableOpacity
+                        style={[styles.chestBtn, chest.kind === 'ad' && styles.chestBtnAd, !chest.ready && styles.btnDisabled]}
+                        onPress={onChest}
+                        disabled={!chest.ready}
+                    >
+                        <Text style={styles.chestIcon}>🎁</Text>
+                        <Text style={styles.chestText}>{chest.kind === 'free' ? t('dailyChest') : t('extraChest')}</Text>
+                        {chest.kind === 'free' && <View style={styles.badge} />}
+                    </TouchableOpacity>
+                </Animated.View>
+            )}
 
             <Text style={styles.title}>{title}</Text>
 
@@ -157,6 +174,46 @@ const styles = StyleSheet.create({
         position: 'absolute',
         top: 60,
         left: 20,
+    },
+    chestCorner: {
+        position: 'absolute',
+        top: 96,
+        left: 16,
+    },
+    chestBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'rgba(255,200,61,0.16)',
+        borderColor: '#FFC83D',
+        borderWidth: 1.5,
+        borderRadius: 18,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+    },
+    chestBtnAd: {
+        backgroundColor: 'rgba(123,97,255,0.18)',
+        borderColor: '#7B61FF',
+    },
+    chestIcon: {
+        fontSize: 18,
+        marginRight: 6,
+    },
+    chestText: {
+        color: 'white',
+        fontWeight: '900',
+        fontSize: 12,
+        letterSpacing: 0.5,
+    },
+    badge: {
+        position: 'absolute',
+        top: -4,
+        right: -4,
+        width: 12,
+        height: 12,
+        borderRadius: 6,
+        backgroundColor: '#FF3B5C',
+        borderWidth: 2,
+        borderColor: '#111',
     },
     title: {
         fontSize: 42,

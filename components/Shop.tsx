@@ -1,10 +1,10 @@
 import * as Haptics from 'expo-haptics';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withSequence, withTiming, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming, ZoomIn } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { LANG, t } from '../constants/i18n';
-import { BACKGROUND_SKINS, ShopState, WHEEL_SKINS } from '../constants/Skins';
+import { BACKGROUND_SKINS, Rarity, RARITY_COLORS, ShopState, WHEEL_SKINS } from '../constants/Skins';
 import { ColorPaddle } from './ColorPaddle';
 import { Coins } from './Coin';
 
@@ -15,6 +15,26 @@ interface ShopProps {
 }
 
 type Tab = 'wheels' | 'backgrounds';
+
+/** Shop item frame colored by rarity; legendary items get a pulsing golden glow. */
+const Card: React.FC<{ rarity: Rarity; equipped: boolean; onPress: () => void; children: React.ReactNode }> = ({ rarity, equipped, onPress, children }) => {
+    const glow = useSharedValue(0.4);
+    React.useEffect(() => {
+        if (rarity === 'legendary') glow.value = withRepeat(withSequence(withTiming(1, { duration: 900 }), withTiming(0.4, { duration: 900 })), -1);
+    }, [rarity]);
+    const glowStyle = useAnimatedStyle(() => ({ opacity: glow.value }));
+    const color = RARITY_COLORS[rarity];
+    return (
+        <TouchableOpacity onPress={onPress} activeOpacity={0.8}>
+            <View style={[styles.card, { borderColor: equipped ? 'white' : color + '88', backgroundColor: color + '14' }]}>
+                {rarity === 'legendary' && (
+                    <Animated.View pointerEvents="none" style={[styles.legendaryGlow, { borderColor: color, shadowColor: color }, glowStyle]} />
+                )}
+                {children}
+            </View>
+        </TouchableOpacity>
+    );
+};
 
 export const Shop: React.FC<ShopProps> = ({ shop, onChange, onClose }) => {
     const [tab, setTab] = useState<Tab>('wheels');
@@ -46,6 +66,12 @@ export const Shop: React.FC<ShopProps> = ({ shop, onChange, onClose }) => {
         }
         setPending({ kind, id, price });
         Haptics.selectionAsync().catch(() => { });
+    };
+
+    const showLocked = (level: number) => {
+        setMessage(t('lockedLevel', { n: level }));
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => { });
+        setTimeout(() => setMessage(null), 1500);
     };
 
     const confirmPurchase = () => {
@@ -96,29 +122,27 @@ export const Shop: React.FC<ShopProps> = ({ shop, onChange, onClose }) => {
                     ? WHEEL_SKINS.map(s => {
                         const owned = shop.ownedWheels.includes(s.id);
                         const equipped = shop.wheel === s.id;
+                        const locked = !!s.unlockLevel && !owned;
                         return (
-                            <TouchableOpacity
-                                key={s.id}
-                                style={[styles.card, equipped && styles.cardEquipped]}
-                                onPress={() => tryItem('wheels', s.id, s.price)}
-                            >
-                                <View style={styles.preview}>
+                            <Card key={s.id} rarity={s.rarity} equipped={equipped}
+                                onPress={() => locked ? showLocked(s.unlockLevel!) : tryItem('wheels', s.id, s.price)}>
+                                <View style={[styles.preview, locked && styles.lockedPreview]}>
                                     <ColorPaddle rotation={0} mode="hard" skin={s} size={78} />
                                 </View>
-                                <Text style={styles.name}>{s.name[LANG]}</Text>
-                                {status(owned, equipped, s.price)}
-                            </TouchableOpacity>
+                                <Text style={[styles.rarity, { color: RARITY_COLORS[s.rarity] }]}>{t(s.rarity)}</Text>
+                                <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit>{s.name[LANG]}</Text>
+                                {locked
+                                    ? <Text style={styles.status}>🔒 {t('lockedLevel', { n: s.unlockLevel! })}</Text>
+                                    : status(owned, equipped, s.price)}
+                            </Card>
                         );
                     })
                     : BACKGROUND_SKINS.map(b => {
                         const owned = shop.ownedBackgrounds.includes(b.id);
                         const equipped = shop.background === b.id;
                         return (
-                            <TouchableOpacity
-                                key={b.id}
-                                style={[styles.card, equipped && styles.cardEquipped]}
-                                onPress={() => tryItem('backgrounds', b.id, b.price)}
-                            >
+                            <Card key={b.id} rarity={b.rarity} equipped={equipped}
+                                onPress={() => tryItem('backgrounds', b.id, b.price)}>
                                 <View style={styles.preview}>
                                     <Svg width={78} height={78}>
                                         <Defs>
@@ -133,9 +157,10 @@ export const Shop: React.FC<ShopProps> = ({ shop, onChange, onClose }) => {
                                         <Rect x="34" y="60" width="3" height="3" rx="1.5" fill={b.particle} opacity={0.6} />
                                     </Svg>
                                 </View>
-                                <Text style={styles.name}>{b.name[LANG]}</Text>
+                                <Text style={[styles.rarity, { color: RARITY_COLORS[b.rarity] }]}>{t(b.rarity)}</Text>
+                                <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit>{b.name[LANG]}</Text>
                                 {status(owned, equipped, b.price)}
-                            </TouchableOpacity>
+                            </Card>
                         );
                     })}
             </ScrollView>
@@ -190,7 +215,7 @@ export const Shop: React.FC<ShopProps> = ({ shop, onChange, onClose }) => {
 const styles = StyleSheet.create({
     container: {
         ...StyleSheet.absoluteFillObject,
-        backgroundColor: 'rgba(10,10,14,0.96)',
+        backgroundColor: '#0E0E13',
         paddingTop: 50,
         zIndex: 65,
     },
@@ -255,6 +280,24 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(255,255,255,0.06)',
         borderWidth: 2,
         borderColor: 'transparent',
+    },
+    legendaryGlow: {
+        ...StyleSheet.absoluteFillObject,
+        borderRadius: 18,
+        borderWidth: 2,
+        shadowOpacity: 0.9,
+        shadowRadius: 10,
+        shadowOffset: { width: 0, height: 0 },
+    },
+    lockedPreview: {
+        opacity: 0.45,
+    },
+    rarity: {
+        fontSize: 11,
+        fontWeight: '900',
+        letterSpacing: 1,
+        textTransform: 'uppercase',
+        marginBottom: 2,
     },
     cardEquipped: {
         borderColor: '#FFD700',

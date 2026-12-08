@@ -51,6 +51,17 @@ const STRINGS = {
         buyQuestion: 'Buy this item?',
         buy: 'BUY',
         cancel: 'Cancel',
+        common: 'Common',
+        rare: 'Rare',
+        epic: 'Epic',
+        legendary: 'Legendary',
+        lockedLevel: 'Reach level {n}',
+        unlockedGold: '🏆 Golden Crown wheel unlocked!',
+        dailyChest: 'DAILY CHEST',
+        extraChest: 'EXTRA CHEST ▶',
+        great: 'GREAT!',
+        jackpot: 'JACKPOT!',
+        chestTap: 'Tap the chest!',
     },
     es: {
         play: 'JUGAR',
@@ -90,9 +101,24 @@ const STRINGS = {
         buyQuestion: '¿Comprar este artículo?',
         buy: 'COMPRAR',
         cancel: 'Cancelar',
+        common: 'Común',
+        rare: 'Rara',
+        epic: 'Épica',
+        legendary: 'Legendaria',
+        lockedLevel: 'Llega al nivel {n}',
+        unlockedGold: '🏆 ¡Rueda Corona dorada desbloqueada!',
+        dailyChest: 'COFRE DIARIO',
+        extraChest: 'COFRE EXTRA ▶',
+        great: '¡GENIAL!',
+        jackpot: '¡PREMIO GORDO!',
+        chestTap: '¡Toca el cofre!',
     },
 } as const;
 
 export type StringKey = keyof (typeof STRINGS)['en'];
 
-export const t = (key: StringKey) => STRINGS[LANG][key];
+export const t = (key: StringKey, vars?: Record<string, string | number>) => {
+    let text: string = STRINGS[LANG][key];
+    if (vars) for (const [k, v] of Object.entries(vars)) text = text.replace(`{${k}}`, String(v));
+    return text;
+};
