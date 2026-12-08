@@ -48,6 +48,9 @@ const STRINGS = {
         watchAd: 'WATCH AD',
         adLoading: 'Loading ad…',
         privacy: 'Privacy',
+        buyQuestion: 'Buy this item?',
+        buy: 'BUY',
+        cancel: 'Cancel',
     },
     es: {
         play: 'JUGAR',
@@ -84,6 +87,9 @@ const STRINGS = {
         watchAd: 'VER ANUNCIO',
         adLoading: 'Cargando anuncio…',
         privacy: 'Privacidad',
+        buyQuestion: '¿Comprar este artículo?',
+        buy: 'COMPRAR',
+        cancel: 'Cancelar',
     },
 } as const;
 

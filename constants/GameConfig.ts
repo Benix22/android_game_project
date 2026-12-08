@@ -12,13 +12,14 @@ export const APP_NAME = 'SPIN & CATCH';
 const DEBUG_ENABLED = __DEV__;
 export const IS_DEBUG_MODE = DEBUG_ENABLED;
 
-// Level Thresholds
+// Level Thresholds: a new level every 15 caught balls
+export const BALLS_PER_LEVEL = DEBUG_ENABLED ? 2 : 15;
 export const LEVEL_THRESHOLDS = {
-    LEVEL_2: DEBUG_ENABLED ? 2 : 20,
-    LEVEL_3: DEBUG_ENABLED ? 4 : 50,
-    LEVEL_4: DEBUG_ENABLED ? 5 : 70,
-    LEVEL_5: DEBUG_ENABLED ? 7 : 100,
-    LEVEL_6: DEBUG_ENABLED ? 9 : 120,
+    LEVEL_2: BALLS_PER_LEVEL,
+    LEVEL_3: BALLS_PER_LEVEL * 2,
+    LEVEL_4: BALLS_PER_LEVEL * 3,
+    LEVEL_5: BALLS_PER_LEVEL * 4,
+    LEVEL_6: BALLS_PER_LEVEL * 5,
 };
 
 // What changes at each level (hint shown in the level banner, see i18n)

@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import { Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withSequence, withTiming, ZoomIn } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { LANG, t } from '../constants/i18n';
 import { BACKGROUND_SKINS, ShopState, WHEEL_SKINS } from '../constants/Skins';
@@ -19,6 +19,8 @@ type Tab = 'wheels' | 'backgrounds';
 export const Shop: React.FC<ShopProps> = ({ shop, onChange, onClose }) => {
     const [tab, setTab] = useState<Tab>('wheels');
     const [message, setMessage] = useState<string | null>(null);
+    // Item waiting for purchase confirmation
+    const [pending, setPending] = useState<{ kind: Tab; id: string; price: number } | null>(null);
     const coinShake = useSharedValue(0);
     const coinStyle = useAnimatedStyle(() => ({ transform: [{ translateX: coinShake.value }] }));
 
@@ -42,6 +44,17 @@ export const Shop: React.FC<ShopProps> = ({ shop, onChange, onClose }) => {
             setTimeout(() => setMessage(null), 1500);
             return;
         }
+        setPending({ kind, id, price });
+        Haptics.selectionAsync().catch(() => { });
+    };
+
+    const confirmPurchase = () => {
+        if (!pending) return;
+        const { kind, id, price } = pending;
+        setPending(null);
+        if (shop.coins < price) return;
+        const ownedKey = kind === 'wheels' ? 'ownedWheels' : 'ownedBackgrounds';
+        const equipKey = kind === 'wheels' ? 'wheel' : 'background';
         onChange({
             ...shop,
             coins: shop.coins - price,
@@ -126,6 +139,44 @@ export const Shop: React.FC<ShopProps> = ({ shop, onChange, onClose }) => {
                         );
                     })}
             </ScrollView>
+
+            {pending && (() => {
+                const wheel = pending.kind === 'wheels' ? WHEEL_SKINS.find(w => w.id === pending.id) : null;
+                const bg = pending.kind === 'backgrounds' ? BACKGROUND_SKINS.find(b => b.id === pending.id) : null;
+                const name = (wheel ?? bg)?.name[LANG] ?? '';
+                return (
+                    <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} style={styles.modalBackdrop}>
+                        <Pressable style={StyleSheet.absoluteFill} onPress={() => setPending(null)} />
+                        <Animated.View entering={ZoomIn.springify().damping(14)} style={styles.modal}>
+                            <Text style={styles.modalTitle}>{t('buyQuestion')}</Text>
+                            <View style={styles.modalPreview}>
+                                {wheel && <ColorPaddle rotation={0} mode="hard" skin={wheel} size={96} />}
+                                {bg && (
+                                    <Svg width={96} height={96}>
+                                        <Defs>
+                                            <LinearGradient id="g-confirm" x1="0" y1="0" x2="0" y2="1">
+                                                <Stop offset="0" stopColor={bg.colors[0]} />
+                                                <Stop offset="1" stopColor={bg.colors[1]} />
+                                            </LinearGradient>
+                                        </Defs>
+                                        <Rect x="0" y="0" width="96" height="96" rx="16" fill="url(#g-confirm)" />
+                                    </Svg>
+                                )}
+                            </View>
+                            <Text style={styles.modalName}>{name}</Text>
+                            <View style={styles.modalPrice}>
+                                <Coins amount={pending.price} size={20} />
+                            </View>
+                            <TouchableOpacity style={styles.buyBtn} onPress={confirmPurchase}>
+                                <Text style={styles.buyBtnText}>{t('buy')}</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity style={styles.cancelBtn} onPress={() => setPending(null)} hitSlop={8}>
+                                <Text style={styles.cancelText}>{t('cancel')}</Text>
+                            </TouchableOpacity>
+                        </Animated.View>
+                    </Animated.View>
+                );
+            })()}
 
             {message && (
                 <Animated.View entering={FadeIn} exiting={FadeOut} style={styles.toast} pointerEvents="none">
@@ -228,6 +279,67 @@ const styles = StyleSheet.create({
     equipped: {
         color: '#FFD700',
         fontWeight: 'bold',
+    },
+    modalBackdrop: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: 'rgba(0,0,0,0.7)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        zIndex: 80,
+    },
+    modal: {
+        width: 280,
+        backgroundColor: '#1E1E26',
+        borderRadius: 24,
+        paddingVertical: 24,
+        paddingHorizontal: 20,
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.12)',
+    },
+    modalTitle: {
+        color: 'white',
+        fontSize: 19,
+        fontWeight: 'bold',
+        marginBottom: 16,
+        textAlign: 'center',
+    },
+    modalPreview: {
+        width: 100,
+        height: 100,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 12,
+    },
+    modalName: {
+        color: 'white',
+        fontSize: 20,
+        fontWeight: '900',
+        marginBottom: 6,
+    },
+    modalPrice: {
+        marginBottom: 20,
+    },
+    buyBtn: {
+        backgroundColor: '#FFD700',
+        borderRadius: 26,
+        paddingVertical: 13,
+        alignSelf: 'stretch',
+        alignItems: 'center',
+    },
+    buyBtnText: {
+        color: '#111',
+        fontSize: 18,
+        fontWeight: '900',
+        letterSpacing: 1,
+    },
+    cancelBtn: {
+        marginTop: 14,
+        padding: 6,
+    },
+    cancelText: {
+        color: 'rgba(255,255,255,0.7)',
+        fontSize: 16,
     },
     toast: {
         position: 'absolute',
