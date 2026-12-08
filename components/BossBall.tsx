@@ -48,12 +48,15 @@ export const BossBall: React.FC<BossBallProps> = ({ skin, pool, hp, speed, pause
         wobble.value = withRepeat(withSequence(withTiming(-6, { duration: 220 }), withTiming(6, { duration: 220 })), -1, true);
     }, []);
 
+    // Runs on the JS thread (pick() is plain JS and can't be called from a worklet)
+    const switchColor = () => setColor(c => pick(pool, c));
+
     useAnimatedReaction(
         () => y.value,
         v => {
             if (!switched.value && (v - start) / (target - start) > 0.5) {
                 switched.value = true;
-                runOnJS(setColor)(pick(pool, color));
+                runOnJS(switchColor)();
             }
         }
     );
